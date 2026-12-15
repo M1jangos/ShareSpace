@@ -1,2 +1,2 @@
 # ShareSpace
-Espacio de trabjo compartido simulando google sheets + google calendar
+Espacio de trabajo compartido simulando google sheets + google calendar
