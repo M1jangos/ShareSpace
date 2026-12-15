@@ -234,7 +234,7 @@ async function onWsMessage(client, msg) {
   } else if (msg.type === 'rpc') {
     const res = await dbCall({ action: msg.action, payload: msg.payload || {}, token: msg.token ?? client.token, userName: client.userName });
     wsSend(client, { type: 'rpc_res', reqId: msg.reqId, res });
-    if (res.ok && ['upsert_event', 'delete_event', 'upsert_cells', 'upsert_sheet_meta', 'create_document', 'trash_document', 'create_share_link', 'revoke_share_link'].includes(msg.action)) {
+    if (res.ok && ['upsert_event', 'delete_event', 'upsert_cells', 'upsert_sheet_meta', 'upsert_project_item', 'delete_project_item', 'create_document', 'trash_document', 'create_share_link', 'revoke_share_link'].includes(msg.action)) {
       broadcastSync(msg.action, res, client.id);
     }
   }
@@ -270,7 +270,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const parsed = JSON.parse(body || '{}');
         const result = await dbCall(parsed);
-        if (result.ok && ['upsert_event', 'delete_event', 'upsert_cells', 'upsert_sheet_meta', 'create_document', 'trash_document', 'create_share_link', 'revoke_share_link'].includes(parsed.action)) {
+        if (result.ok && ['upsert_event', 'delete_event', 'upsert_cells', 'upsert_sheet_meta', 'upsert_project_item', 'delete_project_item', 'create_document', 'trash_document', 'create_share_link', 'revoke_share_link'].includes(parsed.action)) {
           broadcastSync(parsed.action, result, null);
         }
         res.writeHead(result.code || 200, { 'Content-Type': 'application/json' });
