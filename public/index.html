@@ -1,0 +1,2465 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EspacioSync — Calendario y Hojas de Cálculo Colaborativas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            brand: { 50: '#e8f0fe', 100: '#d2e3fc', 500: '#1a73e8', 600: '#1765cc', 700: '#174ea6' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .sheet-cell {
+      user-select: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      position: relative;
+    }
+    .sheet-cell.selected {
+      outline: 2px solid #1a73e8;
+      outline-offset: -2px;
+      z-index: 10;
+    }
+    .sheet-cell.in-range {
+      background-color: rgba(26, 115, 232, 0.12) !important;
+    }
+    .col-resizer {
+      position: absolute;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      width: 5px;
+      cursor: col-resize;
+      z-index: 20;
+    }
+    .col-resizer:hover { background: #1a73e8; }
+    .row-resizer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 5px;
+      cursor: row-resize;
+      z-index: 20;
+    }
+    .row-resizer:hover { background: #1a73e8; }
+    .fade-in { animation: fadeIn 0.18s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="bg-[#f8f9fa] dark:bg-[#1e1f20] text-[#202124] dark:text-[#e8eaed] h-screen flex flex-col overflow-hidden transition-colors duration-200">
+
+  <!-- TOP BAR -->
+  <header class="h-16 bg-white dark:bg-[#282a2c] border-b border-[#dadce0] dark:border-[#3c4043] px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-30">
+    <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+      <button id="btnToggleSidebar" class="p-2 rounded-full hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] transition" title="Menú">
+        <i data-lucide="menu" class="w-5 h-5"></i>
+      </button>
+      <div class="flex items-center gap-2 cursor-pointer" id="btnLogoHome">
+        <div class="w-8 h-8 rounded-lg bg-[#1a73e8] flex items-center justify-center text-white shadow-sm shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="3" y="4" width="18" height="17" rx="2" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+            <line x1="9" y1="10" x2="9" y2="21" />
+            <line x1="15" y1="10" x2="15" y2="21" />
+          </svg>
+        </div>
+        <span class="font-semibold text-lg tracking-tight hidden sm:inline">EspacioSync</span>
+      </div>
+    </div>
+
+    <!-- Global Search -->
+    <div class="relative flex-1 max-w-xl mx-2">
+      <div class="flex items-center bg-[#f1f3f4] dark:bg-[#3c4043] rounded-full px-3.5 py-2 focus-within:bg-white dark:focus-within:bg-[#202124] focus-within:ring-2 focus-within:ring-[#1a73e8] focus-within:shadow-sm transition">
+        <i data-lucide="search" class="w-4 h-4 text-[#5f6368] dark:text-[#9aa0a6] shrink-0"></i>
+        <input id="globalSearchInput" type="text" placeholder="Buscar eventos, hojas, celdas o proyectos..." class="bg-transparent border-none outline-none text-sm w-full px-2.5 placeholder-[#5f6368] dark:placeholder-[#9aa0a6]" />
+        <button id="btnClearGlobalSearch" class="hidden text-[#5f6368] hover:text-[#202124] dark:hover:text-white">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="globalSearchResults" class="hidden absolute left-0 right-0 top-12 bg-white dark:bg-[#282a2c] border border-[#dadce0] dark:border-[#3c4043] rounded-xl shadow-xl max-h-80 overflow-y-auto z-50 p-2"></div>
+    </div>
+
+    <!-- Right Controls -->
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div id="onlineUsersBar" class="hidden md:flex items-center -space-x-1.5 mr-1"></div>
+      <span id="syncStatusBadge" class="hidden lg:inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-[#e6f4ea] text-[#137333] dark:bg-[#1e3a29] dark:text-[#81c995] font-medium">
+        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+        Sincronizado
+      </span>
+      <button id="btnTopShare" class="flex items-center gap-1.5 bg-[#1a73e8] hover:bg-[#1765cc] text-white text-sm font-medium px-3 sm:px-4 py-2 rounded-full shadow-sm transition">
+        <i data-lucide="share-2" class="w-4 h-4"></i>
+        <span class="hidden sm:inline">Compartir</span>
+      </button>
+      <div class="relative">
+        <button id="btnNotifications" class="p-2 rounded-full hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] relative transition" title="Notificaciones">
+          <i data-lucide="bell" class="w-5 h-5"></i>
+          <span id="notifBadge" class="hidden absolute top-1 right-1 w-2 h-2 rounded-full bg-[#d93025]"></span>
+        </button>
+        <div id="notifPopover" class="hidden absolute right-0 top-12 w-80 bg-white dark:bg-[#282a2c] border border-[#dadce0] dark:border-[#3c4043] rounded-xl shadow-xl z-50 p-3">
+          <div class="flex items-center justify-between pb-2 border-b border-[#dadce0] dark:border-[#3c4043]">
+            <span class="font-semibold text-sm">Notificaciones y Cambios</span>
+            <button id="btnClearNotifs" class="text-xs text-[#1a73e8] hover:underline">Marcar leídas</button>
+          </div>
+          <div id="notifList" class="max-h-72 overflow-y-auto divide-y divide-[#f1f3f4] dark:divide-[#3c4043] mt-1"></div>
+        </div>
+      </div>
+      <button id="btnDarkMode" class="p-2 rounded-full hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] transition" title="Modo oscuro">
+        <i data-lucide="moon" class="w-5 h-5"></i>
+      </button>
+      <button id="btnTopSettings" class="hidden sm:flex p-2 rounded-full hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] transition" title="Configuración">
+        <i data-lucide="settings" class="w-5 h-5"></i>
+      </button>
+      <button id="btnProfile" class="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] border border-[#dadce0] dark:border-[#3c4043] transition" title="Perfil / Invitado">
+        <div id="profileAvatar" class="w-7 h-7 rounded-full bg-[#1a73e8] text-white text-xs font-semibold flex items-center justify-center">AG</div>
+        <span id="profileName" class="text-xs font-medium hidden md:inline max-w-[90px] truncate">Ana García</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN SHELL -->
+  <div class="flex flex-1 min-h-0 relative">
+    <!-- SIDEBAR -->
+    <aside id="sidebar" class="w-64 bg-white dark:bg-[#282a2c] border-r border-[#dadce0] dark:border-[#3c4043] flex flex-col shrink-0 transition-all duration-200 z-20 absolute md:static inset-y-0 left-0">
+      <div class="p-3">
+        <div class="relative">
+          <button id="btnCreateMain" class="w-full flex items-center justify-center gap-2 bg-white dark:bg-[#3c4043] hover:bg-[#f8f9fa] dark:hover:bg-[#4a4d51] border border-[#dadce0] dark:border-[#5f6368] text-[#202124] dark:text-white font-medium py-2.5 px-4 rounded-2xl shadow-sm hover:shadow transition">
+            <i data-lucide="plus" class="w-5 h-5 text-[#1a73e8]"></i>
+            <span>Crear nuevo</span>
+          </button>
+          <div id="createMenu" class="hidden absolute left-0 right-0 top-13 mt-1 bg-white dark:bg-[#282a2c] border border-[#dadce0] dark:border-[#3c4043] rounded-xl shadow-xl py-1.5 z-40">
+            <button data-create="event" class="w-full text-left px-4 py-2 text-sm hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex items-center gap-2.5"><i data-lucide="calendar-plus" class="w-4 h-4 text-[#1a73e8]"></i> Nuevo evento</button>
+            <button data-create="calendar" class="w-full text-left px-4 py-2 text-sm hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex items-center gap-2.5"><i data-lucide="calendar" class="w-4 h-4 text-[#0f9d58]"></i> Nuevo calendario</button>
+            <button data-create="spreadsheet" class="w-full text-left px-4 py-2 text-sm hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex items-center gap-2.5"><i data-lucide="table" class="w-4 h-4 text-[#0f9d58]"></i> Nueva hoja de cálculo</button>
+            <button data-create="project" class="w-full text-left px-4 py-2 text-sm hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex items-center gap-2.5"><i data-lucide="folder-kanban" class="w-4 h-4 text-[#f29900]"></i> Nuevo proyecto</button>
+            <div class="border-t border-[#dadce0] dark:border-[#3c4043] my-1"></div>
+            <button data-create="join" class="w-full text-left px-4 py-2 text-sm hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex items-center gap-2.5"><i data-lucide="link" class="w-4 h-4 text-[#1a73e8]"></i> Unirse con enlace</button>
+          </div>
+        </div>
+      </div>
+
+      <nav id="sidebarNav" class="flex-1 overflow-y-auto px-2 space-y-0.5 text-sm">
+        <button data-nav="inicio" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="home" class="w-4 h-4"></i> Inicio
+        </button>
+        <button data-nav="mi-calendario" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="calendar-days" class="w-4 h-4"></i> Mi calendario
+        </button>
+        <button data-nav="calendarios-compartidos" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="users" class="w-4 h-4"></i> Calendarios compartidos
+        </button>
+        <button data-nav="hojas" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="sheet" class="w-4 h-4"></i> Hojas de cálculo
+        </button>
+        <button data-nav="proyectos" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="briefcase" class="w-4 h-4"></i> Proyectos
+        </button>
+        <button data-nav="actividad" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="activity" class="w-4 h-4"></i> Actividad reciente
+        </button>
+        <button data-nav="compartidos" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="share" class="w-4 h-4"></i> Compartidos conmigo
+        </button>
+        <button data-nav="papelera" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="trash-2" class="w-4 h-4"></i> Papelera
+        </button>
+        <button data-nav="configuracion" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition">
+          <i data-lucide="settings" class="w-4 h-4"></i> Configuración
+        </button>
+      </nav>
+
+      <div class="p-3 border-t border-[#dadce0] dark:border-[#3c4043] text-xs text-[#5f6368] dark:text-[#9aa0a6]">
+        <div class="flex items-center justify-between">
+          <span id="permIndicator" class="font-medium text-[#1a73e8]">Rol: Administrador</span>
+          <span id="modeIndicator">Local</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT VIEWPORT -->
+    <main id="mainViewport" class="flex-1 min-w-0 overflow-y-auto bg-[#f8f9fa] dark:bg-[#1e1f20] p-3 sm:p-5"></main>
+  </div>
+
+  <!-- MODALS CONTAINER -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 bg-black/40 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div id="modalCard" class="bg-white dark:bg-[#282a2c] rounded-2xl shadow-2xl border border-[#dadce0] dark:border-[#3c4043] w-full max-w-lg max-h-[90vh] overflow-y-auto fade-in"></div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. STATE & BACKEND ADAPTER
+  // =========================================================================
+  const HAS_BACKEND = window.__ENABLE_BACKEND__ === true;
+  const COLORS = ['#1a73e8', '#0f9d58', '#d93025', '#f29900', '#9334e6', '#00897b', '#e8710a', '#5f6368'];
+  const CATEGORIES = ['Reunión', 'Entrega', 'Tarea', 'Hito', 'Personal', 'Otro'];
+  const MONTHS_ES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const DAYS_ES = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialToken = urlParams.get('token') || null;
+
+  const state = {
+    nav: 'inicio',
+    calView: 'month', // day | week | month | year
+    calDate: new Date(2026, 11, 14), // Anchored to Dec 14, 2026
+    activeCalendarId: 'cal-principal',
+    activeSheetDocId: 'sheet-presupuesto',
+    activeTabId: 'tab-resumen',
+    calCategoryFilter: 'Todas',
+    userName: safeGetLS('es_userName') || 'Ana García',
+    userColor: safeGetLS('es_userColor') || '#1a73e8',
+    timezone: safeGetLS('es_timezone') || 'America/Tijuana',
+    darkMode: safeGetLS('es_darkMode') === 'true',
+    token: initialToken,
+    activePermission: 'admin',
+    scopedDocId: null,
+    documents: [],
+    events: [],
+    sheets: [],
+    cells: [],
+    projects: [],
+    history: [],
+    shareLinks: [],
+    notifications: [],
+    onlineUsers: [],
+    selectedCell: { r: 0, c: 0 },
+    selRange: null, // { r1, c1, r2, c2 }
+    clipboard: null,
+    sheetFilter: '',
+    sheetSearch: '',
+    showHistoryDrawer: false,
+    ws: null,
+    bc: null,
+  };
+
+  function safeGetLS(k) { try { return localStorage.getItem(k); } catch { return null; } }
+  function safeSetLS(k, v) { try { localStorage.setItem(k, v); } catch {} }
+  function uid(prefix) { return prefix + '-' + Math.random().toString(36).slice(2, 9); }
+  function esc(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function nowIso() { return new Date().toISOString(); }
+  function formatDateShort(iso) {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    return isNaN(d) ? iso : d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+  function formatTimeShort(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+
+  // =========================================================================
+  // 2. SEED DATA (Used in standalone/Canvas mode when HAS_BACKEND is false)
+  // =========================================================================
+  function getSeedData() {
+    const t = '2026-12-14T18:00:00.000Z';
+    return {
+      documents: [
+        { id: 'cal-principal', type: 'calendar', title: 'Mi Calendario Principal', owner_name: 'Ana García', collab_status: 'active', is_trashed: 0, created_at: t, updated_at: t },
+        { id: 'cal-equipo', type: 'calendar', title: 'Calendario de Socios Q4', owner_name: 'Carlos Mendoza', collab_status: 'active', is_trashed: 0, created_at: t, updated_at: t },
+        { id: 'sheet-presupuesto', type: 'spreadsheet', title: 'Control Financiero y KPIs 2026', owner_name: 'Ana García', collab_status: 'active', is_trashed: 0, created_at: t, updated_at: t },
+        { id: 'proj-lanzamiento', type: 'project', title: 'Lanzamiento Plataforma SaaS', owner_name: 'Ana García', collab_status: 'active', is_trashed: 0, created_at: t, updated_at: t },
+      ],
+      shareLinks: [
+        { id: 'sl-1', document_id: 'cal-principal', token: 'demo-cal-edit', permission: 'editor', revoked: 0, created_by: 'Ana García', created_at: t },
+        { id: 'sl-2', document_id: 'cal-equipo', token: 'demo-equipo-edit', permission: 'editor', revoked: 0, created_by: 'Carlos Mendoza', created_at: t },
+        { id: 'sl-3', document_id: 'sheet-presupuesto', token: 'demo-sheet-edit', permission: 'editor', revoked: 0, created_by: 'Ana García', created_at: t },
+        { id: 'sl-4', document_id: 'proj-lanzamiento', token: 'demo-proj-edit', permission: 'editor', revoked: 0, created_by: 'Ana García', created_at: t },
+      ],
+      events: [
+        { id: 'evt-1', document_id: 'cal-principal', title: 'Reunión semanal de socios', start_iso: '2026-12-14T10:00:00', end_iso: '2026-12-14T11:30:00', all_day: 0, recurrence: 'weekly', color: '#1a73e8', category: 'Reunión', description: 'Revisión de métricas y roadmap Q1.', location: 'Sala Virtual / Meet', assignees_json: '["Ana García","Carlos Mendoza"]', links_json: '["https://meet.ejemplo.com/socios"]', reminder_minutes: 15, version: 1, updated_by: 'Ana García', updated_at: t },
+        { id: 'evt-2', document_id: 'cal-principal', title: 'Entrega de propuesta comercial', start_iso: '2026-12-15T15:00:00', end_iso: '2026-12-15T16:00:00', all_day: 0, recurrence: 'none', color: '#d93025', category: 'Entrega', description: 'Enviar PDF final al cliente corporativo.', location: 'Oficina Central', assignees_json: '["Ana García"]', links_json: '[]', reminder_minutes: 30, version: 1, updated_by: 'Ana García', updated_at: t },
+        { id: 'evt-3', document_id: 'cal-equipo', title: 'Cierre fiscal mensual', start_iso: '2026-12-18T09:00:00', end_iso: '2026-12-18T18:00:00', all_day: 1, recurrence: 'monthly', color: '#0f9d58', category: 'Hito', description: 'Conciliación bancaria y reportes.', location: 'Remoto', assignees_json: '["Carlos Mendoza","Sofía Ruiz"]', links_json: '[]', reminder_minutes: 60, version: 1, updated_by: 'Carlos Mendoza', updated_at: t },
+        { id: 'evt-4', document_id: 'cal-equipo', title: 'Sprint Review & Demo', start_iso: '2026-12-16T12:00:00', end_iso: '2026-12-16T13:00:00', all_day: 0, recurrence: 'weekly', color: '#f29900', category: 'Reunión', description: 'Demostración de avances de producto.', location: 'Zoom', assignees_json: '["Ana García","Sofía Ruiz"]', links_json: '[]', reminder_minutes: 15, version: 1, updated_by: 'Sofía Ruiz', updated_at: t },
+      ],
+      sheets: [
+        { id: 'tab-resumen', document_id: 'sheet-presupuesto', name: 'Resumen Q4', position: 0, row_count: 30, col_count: 14, col_widths_json: '{"0":170,"1":110,"2":110,"3":110,"4":120,"5":135}', row_heights_json: '{}', merges_json: '[]' },
+        { id: 'tab-gastos', document_id: 'sheet-presupuesto', name: 'Gastos Operativos', position: 1, row_count: 30, col_count: 14, col_widths_json: '{"0":180,"1":120}', row_heights_json: '{}', merges_json: '[]' },
+      ],
+      cells: [
+        { sheet_id: 'tab-resumen', cell_key: 'A1', value: 'Concepto', formula: null, format_json: '{"bold":true,"bg":"#e8f0fe","color":"#1a73e8","align":"left"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'B1', value: 'Octubre', formula: null, format_json: '{"bold":true,"bg":"#e8f0fe","color":"#1a73e8","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'C1', value: 'Noviembre', formula: null, format_json: '{"bold":true,"bg":"#e8f0fe","color":"#1a73e8","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'D1', value: 'Diciembre', formula: null, format_json: '{"bold":true,"bg":"#e8f0fe","color":"#1a73e8","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'E1', value: 'Total', formula: null, format_json: '{"bold":true,"bg":"#d2e3fc","color":"#174ea6","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'F1', value: 'Estado', formula: null, format_json: '{"bold":true,"bg":"#e8f0fe","color":"#1a73e8","align":"center"}', version: 1, updated_by: 'Sistema', updated_at: t },
+
+        { sheet_id: 'tab-resumen', cell_key: 'A2', value: 'Suscripciones SaaS', formula: null, format_json: '{"align":"left"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'B2', value: '12500', formula: null, format_json: '{"numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'C2', value: '14800', formula: null, format_json: '{"numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'D2', value: '18200', formula: null, format_json: '{"numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'E2', value: '', formula: '=SUM(B2:D2)', format_json: '{"bold":true,"numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'F2', value: '', formula: '=IF(E2>40000,"Meta Cumplida","En Proceso")', format_json: '{"align":"center","color":"#0f9d58","bold":true}', version: 1, updated_by: 'Sistema', updated_at: t },
+
+        { sheet_id: 'tab-resumen', cell_key: 'A3', value: 'Consultoría', formula: null, format_json: '{"align":"left"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'B3', value: '6400', formula: null, format_json: '{"numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'C3', value: '7100', formula: null, format_json: '{"numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'D3', value: '8500', formula: null, format_json: '{"numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'E3', value: '', formula: '=SUM(B3:D3)', format_json: '{"bold":true,"numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'F3', value: '', formula: '=IF(E3>25000,"Meta Cumplida","En Proceso")', format_json: '{"align":"center","color":"#f29900","bold":true}', version: 1, updated_by: 'Sistema', updated_at: t },
+
+        { sheet_id: 'tab-resumen', cell_key: 'A4', value: 'Total Ingresos', formula: null, format_json: '{"bold":true,"bg":"#f1f3f4"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'B4', value: '', formula: '=SUM(B2:B3)', format_json: '{"bold":true,"bg":"#f1f3f4","numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'C4', value: '', formula: '=SUM(C2:C3)', format_json: '{"bold":true,"bg":"#f1f3f4","numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'D4', value: '', formula: '=SUM(D2:D3)', format_json: '{"bold":true,"bg":"#f1f3f4","numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'E4', value: '', formula: '=SUM(E2:E3)', format_json: '{"bold":true,"bg":"#e6f4ea","color":"#137333","numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+        { sheet_id: 'tab-resumen', cell_key: 'F4', value: '', formula: '=AVERAGE(B4:D4)', format_json: '{"bold":true,"bg":"#f1f3f4","numFmt":"currency","align":"right"}', version: 1, updated_by: 'Sistema', updated_at: t },
+      ],
+      projects: [
+        { id: 'p-1', document_id: 'proj-lanzamiento', description: 'Coordinación integral de lanzamiento comercial, finanzas y agenda.', status: 'En progreso', team_json: '["Ana García","Carlos Mendoza","Sofía Ruiz"]', linked_calendar_id: 'cal-equipo', linked_sheet_id: 'sheet-presupuesto' }
+      ],
+      history: [
+        { id: 'h-1', document_id: 'sheet-presupuesto', entity_type: 'document', entity_id: 'sheet-presupuesto', action: 'create', summary: 'Espacio de trabajo inicializado', user_name: 'Sistema', created_at: t }
+      ]
+    };
+  }
+
+  // =========================================================================
+  // 3. RPC & REAL-TIME SYNC LAYER
+  // =========================================================================
+  async function rpc(action, payload = {}) {
+    setSyncing(true);
+    if (HAS_BACKEND) {
+      try {
+        const res = await fetch('/api/rpc', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, payload, token: state.token, userName: state.userName }),
+        });
+        const data = await res.json();
+        setSyncing(false);
+        if (!data.ok) toast(data.error || 'Error en operación', 'error');
+        return data;
+      } catch (e) {
+        setSyncing(false);
+        toast('Error de red: ' + e.message, 'error');
+        return { ok: false, error: e.message };
+      }
+    } else {
+      // Local / BroadcastChannel mode (Canvas safe)
+      const res = localRpc(action, payload);
+      persistLocalState();
+      if (state.bc && res.ok && action !== 'bootstrap') {
+        try { state.bc.postMessage({ type: 'sync', action, res, sender: state.userName }); } catch {}
+      }
+      setSyncing(false);
+      return res;
+    }
+  }
+
+  function persistLocalState() {
+    safeSetLS('es_local_db_v1', JSON.stringify({
+      documents: state.documents,
+      events: state.events,
+      sheets: state.sheets,
+      cells: state.cells,
+      projects: state.projects,
+      history: state.history,
+      shareLinks: state.shareLinks,
+    }));
+  }
+
+  function localRpc(action, payload) {
+    if (action === 'bootstrap') {
+      let saved = null;
+      try { saved = JSON.parse(safeGetLS('es_local_db_v1') || 'null'); } catch {}
+      const d = saved && saved.documents?.length ? saved : getSeedData();
+      if (state.token) {
+        const sl = d.shareLinks.find((l) => l.token === state.token && !l.revoked);
+        if (!sl) return { ok: false, error: 'Enlace inválido o revocado' };
+        const docId = sl.document_id;
+        return {
+          ok: true,
+          data: {
+            documents: d.documents.filter((x) => x.id === docId && !x.is_trashed),
+            events: d.events.filter((x) => x.document_id === docId),
+            sheets: d.sheets.filter((x) => x.document_id === docId),
+            cells: d.cells.filter((c) => d.sheets.some((s) => s.id === c.sheet_id && s.document_id === docId)),
+            projects: d.projects.filter((x) => x.document_id === docId),
+            history: d.history.filter((x) => x.document_id === docId),
+            shareLinks: sl.permission === 'admin' ? d.shareLinks.filter((x) => x.document_id === docId) : [sl],
+            activePermission: sl.permission,
+            scopedDocId: docId,
+          }
+        };
+      }
+      return { ok: true, data: { ...d, activePermission: 'admin', scopedDocId: null } };
+    }
+
+    const canEditDoc = (docId) => {
+      if (!state.token) return true;
+      const sl = state.shareLinks.find((l) => l.token === state.token && l.document_id === docId && !l.revoked);
+      return sl && (sl.permission === 'admin' || sl.permission === 'editor');
+    };
+
+    const t = nowIso();
+    if (action === 'create_document') {
+      const id = payload.id || uid(payload.type === 'calendar' ? 'cal' : payload.type === 'project' ? 'proj' : 'sheet');
+      const doc = { id, type: payload.type, title: payload.title, owner_name: state.userName, collab_status: 'active', is_trashed: 0, created_at: t, updated_at: t };
+      state.documents.unshift(doc);
+      const tok = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+      state.shareLinks.push({ id: uid('sl'), document_id: id, token: tok, permission: 'editor', revoked: 0, created_by: state.userName, created_at: t });
+      if (payload.type === 'spreadsheet') {
+        state.sheets.push({ id: uid('tab'), document_id: id, name: 'Hoja 1', position: 0, row_count: 30, col_count: 14, col_widths_json: '{}', row_heights_json: '{}', merges_json: '[]' });
+      } else if (payload.type === 'project') {
+        state.projects.push({ id: uid('p'), document_id: id, description: payload.description || '', status: 'En progreso', team_json: JSON.stringify([state.userName]), linked_calendar_id: null, linked_sheet_id: null });
+      }
+      state.history.unshift({ id: uid('h'), document_id: id, entity_type: 'document', entity_id: id, action: 'create', summary: `Creó ${payload.title}`, user_name: state.userName, created_at: t });
+      return { ok: true, docId: id, token: tok };
+    }
+
+    if (action === 'trash_document') {
+      const doc = state.documents.find((d) => d.id === payload.id);
+      if (doc) {
+        doc.is_trashed = payload.trashed ? 1 : 0;
+        doc.updated_at = t;
+      }
+      return { ok: true };
+    }
+
+    if (action === 'delete_document_forever') {
+      state.documents = state.documents.filter((d) => d.id !== payload.id);
+      return { ok: true };
+    }
+
+    if (action === 'create_share_link') {
+      const link = { id: uid('sl'), document_id: payload.document_id, token: Math.random().toString(36).slice(2, 12), permission: payload.permission || 'editor', revoked: 0, created_by: state.userName, created_at: t };
+      state.shareLinks.push(link);
+      return { ok: true, link };
+    }
+
+    if (action === 'revoke_share_link') {
+      const l = state.shareLinks.find((x) => x.id === payload.id);
+      if (l) l.revoked = 1;
+      return { ok: true };
+    }
+
+    if (action === 'upsert_event') {
+      const ev = payload.event;
+      if (!canEditDoc(ev.document_id)) return { ok: false, error: 'Permiso de solo lectura' };
+      const idx = state.events.findIndex((e) => e.id === ev.id);
+      const saved = {
+        id: ev.id || uid('evt'),
+        document_id: ev.document_id,
+        title: ev.title,
+        start_iso: ev.start_iso,
+        end_iso: ev.end_iso,
+        all_day: ev.all_day ? 1 : 0,
+        recurrence: ev.recurrence || 'none',
+        color: ev.color || '#1a73e8',
+        category: ev.category || 'Reunión',
+        description: ev.description || '',
+        location: ev.location || '',
+        assignees_json: JSON.stringify(ev.assignees || []),
+        links_json: JSON.stringify(ev.links || []),
+        reminder_minutes: ev.reminder_minutes ?? 15,
+        version: idx >= 0 ? (state.events[idx].version || 1) + 1 : 1,
+        updated_by: state.userName,
+        updated_at: t,
+      };
+      if (idx >= 0) state.events[idx] = saved;
+      else state.events.push(saved);
+      state.history.unshift({ id: uid('h'), document_id: ev.document_id, entity_type: 'event', entity_id: saved.id, action: idx >= 0 ? 'update' : 'create', summary: `${idx >= 0 ? 'Actualizó' : 'Creó'} evento '${saved.title}'`, user_name: state.userName, created_at: t });
+      return { ok: true, event: saved, document_id: ev.document_id };
+    }
+
+    if (action === 'delete_event') {
+      const ev = state.events.find((e) => e.id === payload.id);
+      if (!ev || !canEditDoc(ev.document_id)) return { ok: false, error: 'Sin permisos' };
+      state.events = state.events.filter((e) => e.id !== payload.id);
+      state.history.unshift({ id: uid('h'), document_id: ev.document_id, entity_type: 'event', entity_id: payload.id, action: 'delete', summary: `Eliminó evento '${ev.title}'`, user_name: state.userName, created_at: t });
+      return { ok: true, id: payload.id, document_id: ev.document_id };
+    }
+
+    if (action === 'upsert_cells') {
+      const sheet = state.sheets.find((s) => s.id === payload.sheet_id);
+      if (!sheet || !canEditDoc(sheet.document_id)) return { ok: false, error: 'Permiso de solo lectura' };
+      const savedCells = [];
+      for (const c of payload.cells) {
+        const idx = state.cells.findIndex((x) => x.sheet_id === payload.sheet_id && x.cell_key === c.cell_key);
+        const obj = {
+          sheet_id: payload.sheet_id,
+          cell_key: c.cell_key,
+          value: String(c.value ?? ''),
+          formula: c.formula || null,
+          format_json: JSON.stringify(c.format || {}),
+          version: idx >= 0 ? (state.cells[idx].version || 1) + 1 : 1,
+          updated_by: state.userName,
+          updated_at: t,
+        };
+        if (idx >= 0) state.cells[idx] = obj;
+        else state.cells.push(obj);
+        savedCells.push(obj);
+      }
+      state.history.unshift({ id: uid('h'), document_id: sheet.document_id, entity_type: 'cell', entity_id: sheet.id, action: 'update', summary: `Editó ${payload.cells.map((x) => x.cell_key).slice(0, 3).join(', ')}`, user_name: state.userName, created_at: t });
+      return { ok: true, sheet_id: payload.sheet_id, document_id: sheet.document_id, cells: savedCells };
+    }
+
+    if (action === 'upsert_sheet_meta') {
+      const sh = payload.sheet;
+      if (!canEditDoc(sh.document_id)) return { ok: false, error: 'Sin permisos' };
+      const idx = state.sheets.findIndex((s) => s.id === sh.id);
+      const obj = {
+        id: sh.id || uid('tab'),
+        document_id: sh.document_id,
+        name: sh.name,
+        position: sh.position ?? 0,
+        row_count: sh.row_count ?? 30,
+        col_count: sh.col_count ?? 14,
+        col_widths_json: JSON.stringify(sh.col_widths || {}),
+        row_heights_json: JSON.stringify(sh.row_heights || {}),
+        merges_json: JSON.stringify(sh.merges || []),
+      };
+      if (idx >= 0) state.sheets[idx] = obj;
+      else state.sheets.push(obj);
+      return { ok: true, sheet: obj, document_id: sh.document_id };
+    }
+
+    return { ok: false, error: 'Acción no soportada' };
+  }
+
+  function initRealtime() {
+    if (HAS_BACKEND) {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/ws`);
+      state.ws = ws;
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: 'join', userName: state.userName, color: state.userColor, token: state.token, docId: getCurrentDocId() }));
+        document.getElementById('modeIndicator').textContent = 'Tiempo Real';
+      };
+      ws.onmessage = (e) => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.type === 'presence') {
+            state.onlineUsers = msg.users || [];
+            renderOnlineUsers();
+            if (state.nav === 'hojas') renderSpreadsheetPresence();
+          } else if (msg.type === 'sync') {
+            applyRemoteSync(msg.eventType, msg.data);
+          }
+        } catch {}
+      };
+      ws.onclose = () => {
+        document.getElementById('modeIndicator').textContent = 'Reconectando...';
+        setTimeout(initRealtime, 2500);
+      };
+    } else if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel('espaciosync_collab');
+      state.bc = bc;
+      document.getElementById('modeIndicator').textContent = 'Multi-pestaña';
+      bc.onmessage = (e) => {
+        const msg = e.data;
+        if (msg?.type === 'sync') {
+          applyRemoteSync(msg.action, msg.res);
+          pushNotif(`${msg.sender} actualizó el espacio de trabajo`);
+        } else if (msg?.type === 'ping') {
+          bc.postMessage({ type: 'pong', userName: state.userName, color: state.userColor });
+        } else if (msg?.type === 'pong') {
+          if (!state.onlineUsers.some((u) => u.userName === msg.userName)) {
+            state.onlineUsers.push({ userName: msg.userName, color: msg.color });
+            renderOnlineUsers();
+          }
+        }
+      };
+      bc.postMessage({ type: 'ping' });
+      state.onlineUsers = [{ userName: state.userName, color: state.userColor }];
+      renderOnlineUsers();
+    }
+  }
+
+  function applyRemoteSync(eventType, data) {
+    if (!data || !data.ok) return;
+    if (eventType === 'upsert_event' && data.event) {
+      const idx = state.events.findIndex((e) => e.id === data.event.id);
+      if (idx >= 0) state.events[idx] = data.event;
+      else state.events.push(data.event);
+      pushNotif(`Evento actualizado: ${data.event.title} (${data.event.updated_by})`);
+      renderMain();
+    } else if (eventType === 'delete_event') {
+      state.events = state.events.filter((e) => e.id !== data.id);
+      renderMain();
+    } else if (eventType === 'upsert_cells' && data.cells) {
+      for (const c of data.cells) {
+        const idx = state.cells.findIndex((x) => x.sheet_id === c.sheet_id && x.cell_key === c.cell_key);
+        if (idx >= 0) state.cells[idx] = c;
+        else state.cells.push(c);
+      }
+      if (state.nav === 'hojas') renderMain();
+    } else if (eventType === 'upsert_sheet_meta' && data.sheet) {
+      const idx = state.sheets.findIndex((s) => s.id === data.sheet.id);
+      if (idx >= 0) state.sheets[idx] = data.sheet;
+      else state.sheets.push(data.sheet);
+      if (state.nav === 'hojas') renderMain();
+    }
+  }
+
+  function notifyEditing(target) {
+    if (state.ws && state.ws.readyState === 1) {
+      state.ws.send(JSON.stringify({ type: 'editing', target, docId: getCurrentDocId() }));
+    }
+  }
+
+  function getCurrentDocId() {
+    if (state.nav === 'mi-calendario' || state.nav === 'calendarios-compartidos') return state.activeCalendarId;
+    if (state.nav === 'hojas') return state.activeSheetDocId;
+    return state.scopedDocId;
+  }
+
+  function isReadOnly() {
+    return state.activePermission === 'reader';
+  }
+
+  function setSyncing(flag) {
+    const b = document.getElementById('syncStatusBadge');
+    if (!b) return;
+    if (flag) {
+      b.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> Guardando...';
+    } else {
+      b.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-[#137333] dark:bg-[#81c995]"></span> Sincronizado';
+    }
+  }
+
+  function pushNotif(text) {
+    state.notifications.unshift({ id: uid('n'), text, time: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }), unread: true });
+    renderNotifs();
+  }
+
+  function renderNotifs() {
+    const badge = document.getElementById('notifBadge');
+    const list = document.getElementById('notifList');
+    const unread = state.notifications.some((n) => n.unread);
+    badge.classList.toggle('hidden', !unread);
+    if (!state.notifications.length) {
+      list.innerHTML = '<div class="py-6 text-center text-xs text-[#5f6368]">Sin notificaciones recientes</div>';
+      return;
+    }
+    list.innerHTML = state.notifications.slice(0, 15).map((n) => `
+      <div class="py-2 text-xs flex justify-between gap-2 ${n.unread ? 'font-medium' : 'opacity-75'}">
+        <span>${esc(n.text)}</span>
+        <span class="text-[#5f6368] shrink-0">${esc(n.time)}</span>
+      </div>
+    `).join('');
+  }
+
+  function renderOnlineUsers() {
+    const bar = document.getElementById('onlineUsersBar');
+    if (!bar) return;
+    const unique = [];
+    const seen = new Set();
+    for (const u of state.onlineUsers) {
+      if (!seen.has(u.userName)) {
+        seen.add(u.userName);
+        unique.push(u);
+      }
+    }
+    bar.innerHTML = unique.slice(0, 5).map((u) => {
+      const ini = u.userName.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+      return `<div title="${esc(u.userName)}${u.editingTarget ? ' (Editando ' + esc(u.editingTarget) + ')' : ' (En línea)'}" class="w-7 h-7 rounded-full text-white text-[11px] font-semibold flex items-center justify-center ring-2 ring-white dark:ring-[#282a2c]" style="background:${esc(u.color || '#1a73e8')}">${esc(ini)}</div>`;
+    }).join('');
+  }
+
+  function toast(msg, type = 'info') {
+    const c = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    const bg = type === 'error' ? 'bg-[#d93025]' : type === 'success' ? 'bg-[#0f9d58]' : 'bg-[#202124] dark:bg-[#3c4043]';
+    el.className = `${bg} text-white text-sm px-4 py-2.5 rounded-xl shadow-lg fade-in flex items-center gap-2`;
+    el.textContent = msg;
+    c.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
+
+  // =========================================================================
+  // 4. BOOTSTRAP & NAVIGATION
+  // =========================================================================
+  async function bootstrap() {
+    applyDarkMode();
+    updateProfileUI();
+    const res = await rpc('bootstrap');
+    if (res.ok && res.data) {
+      state.documents = res.data.documents || [];
+      state.events = res.data.events || [];
+      state.sheets = res.data.sheets || [];
+      state.cells = res.data.cells || [];
+      state.projects = res.data.projects || [];
+      state.history = res.data.history || [];
+      state.shareLinks = res.data.shareLinks || [];
+      state.activePermission = res.data.activePermission || 'admin';
+      state.scopedDocId = res.data.scopedDocId || null;
+
+      const permLabels = { admin: 'Administrador', editor: 'Editor', reader: 'Solo Lectura' };
+      document.getElementById('permIndicator').textContent = 'Rol: ' + (permLabels[state.activePermission] || 'Editor');
+
+      // If opened via share link, jump straight to that document
+      if (state.scopedDocId) {
+        const doc = state.documents.find((d) => d.id === state.scopedDocId);
+        if (doc) {
+          if (doc.type === 'calendar') {
+            state.activeCalendarId = doc.id;
+            state.nav = 'mi-calendario';
+          } else if (doc.type === 'spreadsheet') {
+            state.activeSheetDocId = doc.id;
+            const firstTab = state.sheets.find((s) => s.document_id === doc.id);
+            if (firstTab) state.activeTabId = firstTab.id;
+            state.nav = 'hojas';
+          } else if (doc.type === 'project') {
+            state.nav = 'proyectos';
+          }
+          if (!safeGetLS('es_userName')) openGuestPrompt();
+        }
+      }
+    }
+    initRealtime();
+    renderNav();
+    renderMain();
+    renderNotifs();
+  }
+
+  function applyDarkMode() {
+    document.documentElement.classList.toggle('dark', state.darkMode);
+  }
+
+  function updateProfileUI() {
+    const ini = state.userName.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'IN';
+    document.getElementById('profileAvatar').textContent = ini;
+    document.getElementById('profileName').textContent = state.userName;
+  }
+
+  function renderNav() {
+    document.querySelectorAll('.nav-item').forEach((btn) => {
+      const active = btn.dataset.nav === state.nav;
+      btn.className = `nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-full font-medium transition ${
+        active
+          ? 'bg-[#e8f0fe] text-[#1a73e8] dark:bg-[#1a73e8]/20 dark:text-[#8ab4f8]'
+          : 'text-[#3c4043] dark:text-[#e8eaed] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]'
+      }`;
+    });
+  }
+
+  function renderMain() {
+    const vp = document.getElementById('mainViewport');
+    if (state.nav === 'inicio') renderHome(vp);
+    else if (state.nav === 'mi-calendario' || state.nav === 'calendarios-compartidos') renderCalendarModule(vp);
+    else if (state.nav === 'hojas') renderSpreadsheetModule(vp);
+    else if (state.nav === 'proyectos') renderProjects(vp);
+    else if (state.nav === 'actividad') renderActivity(vp);
+    else if (state.nav === 'compartidos') renderSharedWithMe(vp);
+    else if (state.nav === 'papelera') renderTrash(vp);
+    else if (state.nav === 'configuracion') renderSettings(vp);
+    if (window.lucide) lucide.createIcons();
+  }
+
+  // =========================================================================
+  // 5. INICIO (DASHBOARD & DOCUMENT MANAGEMENT)
+  // =========================================================================
+  function renderHome(vp) {
+    const activeDocs = state.documents.filter((d) => !d.is_trashed);
+    const typeLabel = { calendar: 'Calendario', spreadsheet: 'Hoja de cálculo', project: 'Proyecto' };
+    const typeIcon = { calendar: 'calendar', spreadsheet: 'table', project: 'briefcase' };
+    const typeColor = { calendar: 'text-[#1a73e8] bg-[#e8f0fe]', spreadsheet: 'text-[#0f9d58] bg-[#e6f4ea]', project: 'text-[#f29900] bg-[#fef7e0]' };
+
+    vp.innerHTML = `
+      <div class="max-w-6xl mx-auto space-y-6 fade-in">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 class="text-2xl font-semibold">Bienvenido, ${esc(state.userName)}</h1>
+            <p class="text-sm text-[#5f6368] dark:text-[#9aa0a6]">Administra calendarios, hojas de cálculo y proyectos colaborativos en tiempo real.</p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="window._app.openCreateDocModal('calendar')" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#282a2c] border border-[#dadce0] dark:border-[#3c4043] hover:bg-[#f1f3f4] text-sm font-medium transition">
+              <i data-lucide="calendar-plus" class="w-4 h-4 text-[#1a73e8]"></i> Nuevo Calendario
+            </button>
+            <button onclick="window._app.openCreateDocModal('spreadsheet')" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1a73e8] hover:bg-[#1765cc] text-white text-sm font-medium shadow-sm transition">
+              <i data-lucide="table" class="w-4 h-4"></i> Nueva Hoja
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white dark:bg-[#282a2c] p-4 rounded-2xl border border-[#dadce0] dark:border-[#3c4043]">
+            <div class="text-xs text-[#5f6368] dark:text-[#9aa0a6]">Documentos activos</div>
+            <div class="text-2xl font-bold mt-1">${activeDocs.length}</div>
+          </div>
+          <div class="bg-white dark:bg-[#282a2c] p-4 rounded-2xl border border-[#dadce0] dark:border-[#3c4043]">
+            <div class="text-xs text-[#5f6368] dark:text-[#9aa0a6]">Eventos programados</div>
+            <div class="text-2xl font-bold mt-1 text-[#1a73e8]">${state.events.length}</div>
+          </div>
+          <div class="bg-white dark:bg-[#282a2c] p-4 rounded-2xl border border-[#dadce0] dark:border-[#3c4043]">
+            <div class="text-xs text-[#5f6368] dark:text-[#9aa0a6]">Hojas de cálculo</div>
+            <div class="text-2xl font-bold mt-1 text-[#0f9d58]">${activeDocs.filter((d) => d.type === 'spreadsheet').length}</div>
+          </div>
+          <div class="bg-white dark:bg-[#282a2c] p-4 rounded-2xl border border-[#dadce0] dark:border-[#3c4043]">
+            <div class="text-xs text-[#5f6368] dark:text-[#9aa0a6]">Enlaces compartidos</div>
+            <div class="text-2xl font-bold mt-1 text-[#f29900]">${state.shareLinks.filter((l) => !l.revoked).length}</div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-[#282a2c] rounded-2xl border border-[#dadce0] dark:border-[#3c4043] overflow-hidden">
+          <div class="px-5 py-4 border-b border-[#dadce0] dark:border-[#3c4043] flex items-center justify-between">
+            <h2 class="font-semibold">Todos los documentos</h2>
+            <span class="text-xs text-[#5f6368] dark:text-[#9aa0a6]">Haz clic en un documento para abrirlo</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-[#f8f9fa] dark:bg-[#1e1f20] text-xs text-[#5f6368] dark:text-[#9aa0a6] uppercase">
+                <tr>
+                  <th class="px-5 py-3">Nombre</th>
+                  <th class="px-4 py-3">Tipo</th>
+                  <th class="px-4 py-3">Participantes</th>
+                  <th class="px-4 py-3">Estado</th>
+                  <th class="px-4 py-3">Última modificación</th>
+                  <th class="px-5 py-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#dadce0] dark:divide-[#3c4043]">
+                ${activeDocs.map((doc) => `
+                  <tr class="hover:bg-[#f8f9fa] dark:hover:bg-[#3c4043]/40 transition">
+                    <td class="px-5 py-3.5 font-medium">
+                      <button onclick="window._app.openDoc('${doc.id}')" class="flex items-center gap-2.5 text-left hover:text-[#1a73e8]">
+                        <span class="p-1.5 rounded-lg ${typeColor[doc.type] || ''}"><i data-lucide="${typeIcon[doc.type] || 'file'}" class="w-4 h-4"></i></span>
+                        <span>${esc(doc.title)}</span>
+                      </button>
+                    </td>
+                    <td class="px-4 py-3.5 text-xs">${typeLabel[doc.type] || doc.type}</td>
+                    <td class="px-4 py-3.5 text-xs">${esc(doc.owner_name)} + Socios</td>
+                    <td class="px-4 py-3.5"><span class="px-2 py-0.5 rounded-full text-xs bg-[#e6f4ea] text-[#137333] dark:bg-[#1e3a29] dark:text-[#81c995]">Colaborativo</span></td>
+                    <td class="px-4 py-3.5 text-xs text-[#5f6368] dark:text-[#9aa0a6]">${formatDateShort(doc.updated_at)}</td>
+                    <td class="px-5 py-3.5 text-right space-x-1 whitespace-nowrap">
+                      <button onclick="window._app.openShareModal('${doc.id}')" class="p-1.5 rounded-lg hover:bg-[#e8f0fe] text-[#1a73e8]" title="Compartir"><i data-lucide="share-2" class="w-4 h-4"></i></button>
+                      <button onclick="window._app.duplicateDoc('${doc.id}')" class="p-1.5 rounded-lg hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]" title="Duplicar"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                      <button onclick="window._app.trashDoc('${doc.id}', true)" class="p-1.5 rounded-lg hover:bg-[#fce8e6] text-[#d93025]" title="Mover a papelera"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 6. CALENDAR MODULE (Day, Week, Month, Year + Drag & Drop + Recurrence)
+  // =========================================================================
+  function getExpandedEventsForRange(docId, rangeStart, rangeEnd) {
+    const base = state.events.filter((e) => e.document_id === docId && (state.calCategoryFilter === 'Todas' || e.category === state.calCategoryFilter));
+    const out = [];
+    for (const ev of base) {
+      const s = new Date(ev.start_iso);
+      const en = new Date(ev.end_iso);
+      const dur = en.getTime() - s.getTime();
+      if (ev.recurrence === 'none' || !ev.recurrence) {
+        out.push({ ...ev, _s: s, _e: en });
+      } else {
+        // Generate occurrences up to rangeEnd (capped at 90 instances for safety)
+        let cur = new Date(s);
+        let count = 0;
+        while (cur <= rangeEnd && count < 90) {
+          const curEnd = new Date(cur.getTime() + dur);
+          if (curEnd >= rangeStart) {
+            out.push({ ...ev, _s: new Date(cur), _e: curEnd, _isInstance: count > 0 });
+          }
+          if (ev.recurrence === 'daily') cur.setDate(cur.getDate() + 1);
+          else if (ev.recurrence === 'weekly') cur.setDate(cur.getDate() + 7);
+          else if (ev.recurrence === 'monthly') cur.setMonth(cur.getMonth() + 1);
+          else if (ev.recurrence === 'yearly') cur.setFullYear(cur.getFullYear() + 1);
+          else break;
+          count++;
+        }
+      }
+    }
+    return out;
+  }
+
+  function renderCalendarModule(vp) {
+    const cals = state.documents.filter((d) => d.type === 'calendar' && !d.is_trashed);
+    if (state.nav === 'calendarios-compartidos' && cals.length > 1 && state.activeCalendarId === 'cal-principal') {
+      const shared = cals.find((c) => c.id !== 'cal-principal');
+      if (shared) state.activeCalendarId = shared.id;
+    }
+    if (!cals.some((c) => c.id === state.activeCalendarId) && cals.length) {
+      state.activeCalendarId = cals[0].id;
+    }
+
+    const d = state.calDate;
+    const periodLabel = state.calView === 'year'
+      ? `${d.getFullYear()}`
+      : state.calView === 'day'
+        ? `${d.getDate()} de ${MONTHS_ES[d.getMonth()]} ${d.getFullYear()}`
+        : `${MONTHS_ES[d.getMonth()]} ${d.getFullYear()}`;
+
+    vp.innerHTML = `
+      <div class="h-full flex flex-col bg-white dark:bg-[#282a2c] rounded-2xl border border-[#dadce0] dark:border-[#3c4043] overflow-hidden fade-in">
+        <!-- Calendar Toolbar -->
+        <div class="px-4 py-3 border-b border-[#dadce0] dark:border-[#3c4043] flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="calSelector" class="text-sm font-medium bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-3 py-1.5 outline-none">
+              ${cals.map((c) => `<option value="${c.id}" ${c.id === state.activeCalendarId ? 'selected' : ''}>${esc(c.title)}</option>`).join('')}
+            </select>
+            <button onclick="window._app.calToday()" class="px-3 py-1.5 text-sm font-medium border border-[#dadce0] dark:border-[#5f6368] rounded-lg hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]">Hoy</button>
+            <div class="flex items-center">
+              <button onclick="window._app.calNav(-1)" class="p-1.5 rounded-full hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+              <button onclick="window._app.calNav(1)" class="p-1.5 rounded-full hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            </div>
+            <h2 class="text-base sm:text-lg font-semibold min-w-[140px]">${periodLabel}</h2>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="calCatFilter" class="text-xs bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-2.5 py-1.5 outline-none">
+              <option value="Todas">Todas las categorías</option>
+              ${CATEGORIES.map((cat) => `<option value="${cat}" ${state.calCategoryFilter === cat ? 'selected' : ''}>${cat}</option>`).join('')}
+            </select>
+            <div class="inline-flex rounded-lg border border-[#dadce0] dark:border-[#5f6368] overflow-hidden text-xs font-medium">
+              ${[['day','Día'],['week','Semana'],['month','Mes'],['year','Año']].map(([v,lbl]) => `
+                <button onclick="window._app.setCalView('${v}')" class="px-2.5 py-1.5 ${state.calView === v ? 'bg-[#e8f0fe] text-[#1a73e8] dark:bg-[#1a73e8]/30 dark:text-[#8ab4f8]' : 'hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]'}">${lbl}</button>
+              `).join('')}
+            </div>
+            <button onclick="window._app.exportCalendarICS()" class="p-1.5 rounded-lg border border-[#dadce0] dark:border-[#5f6368] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]" title="Exportar calendario (.ics)">
+              <i data-lucide="download" class="w-4 h-4"></i>
+            </button>
+            <button onclick="window._app.duplicateDoc('${state.activeCalendarId}')" class="p-1.5 rounded-lg border border-[#dadce0] dark:border-[#5f6368] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]" title="Duplicar calendario">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+            </button>
+            ${!isReadOnly() ? `<button onclick="window._app.openEventModal(null)" class="flex items-center gap-1 bg-[#1a73e8] hover:bg-[#1765cc] text-white text-xs font-medium px-3 py-1.5 rounded-lg shadow-sm"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Evento</button>` : ''}
+          </div>
+        </div>
+
+        <!-- Calendar Grid -->
+        <div id="calGridContainer" class="flex-1 overflow-auto"></div>
+      </div>
+    `;
+
+    document.getElementById('calSelector').onchange = (e) => { state.activeCalendarId = e.target.value; renderMain(); };
+    document.getElementById('calCatFilter').onchange = (e) => { state.calCategoryFilter = e.target.value; renderMain(); };
+
+    const container = document.getElementById('calGridContainer');
+    if (state.calView === 'month') renderMonthView(container);
+    else if (state.calView === 'week') renderTimeGridView(container, 7);
+    else if (state.calView === 'day') renderTimeGridView(container, 1);
+    else if (state.calView === 'year') renderYearView(container);
+  }
+
+  function sameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+
+  function renderMonthView(container) {
+    const y = state.calDate.getFullYear();
+    const m = state.calDate.getMonth();
+    const first = new Date(y, m, 1);
+    const startOffset = first.getDay();
+    const gridStart = new Date(y, m, 1 - startOffset);
+    const gridEnd = new Date(gridStart);
+    gridEnd.setDate(gridEnd.getDate() + 42);
+    const events = getExpandedEventsForRange(state.activeCalendarId, gridStart, gridEnd);
+    const today = new Date(2026, 11, 14);
+
+    let html = `<div class="grid grid-cols-7 border-b border-[#dadce0] dark:border-[#3c4043] text-xs font-medium text-[#5f6368] dark:text-[#9aa0a6] text-center py-2">
+      ${DAYS_ES.map((d) => `<div>${d}</div>`).join('')}
+    </div><div class="grid grid-cols-7 auto-rows-[minmax(105px,1fr)] divide-x divide-y divide-[#dadce0] dark:divide-[#3c4043]">`;
+
+    for (let i = 0; i < 42; i++) {
+      const cellDate = new Date(gridStart);
+      cellDate.setDate(gridStart.getDate() + i);
+      const isoDay = `${cellDate.getFullYear()}-${String(cellDate.getMonth() + 1).padStart(2, '0')}-${String(cellDate.getDate()).padStart(2, '0')}`;
+      const isCurMonth = cellDate.getMonth() === m;
+      const isToday = sameDay(cellDate, today);
+      const dayEvs = events.filter((e) => sameDay(e._s, cellDate));
+
+      html += `
+        <div class="p-1.5 min-h-[105px] ${isCurMonth ? '' : 'bg-[#f8f9fa] dark:bg-[#1e1f20]/60 opacity-60'} hover:bg-[#f1f3f4]/60 dark:hover:bg-[#3c4043]/30 transition cursor-pointer"
+             data-drop-date="${isoDay}"
+             onclick="window._app.onCalDayClick(event, '${isoDay}')">
+          <div class="flex justify-between items-center mb-1">
+            <span class="w-6 h-6 text-xs flex items-center justify-center rounded-full ${isToday ? 'bg-[#1a73e8] text-white font-semibold' : ''}">${cellDate.getDate()}</span>
+          </div>
+          <div class="space-y-1">
+            ${dayEvs.map((ev) => `
+              <div draggable="${!isReadOnly()}" data-drag-ev="${ev.id}"
+                   onclick="event.stopPropagation(); window._app.openEventModal('${ev.id}')"
+                   class="text-[11px] px-1.5 py-0.5 rounded text-white truncate cursor-grab active:cursor-grabbing shadow-xs"
+                   style="background:${esc(ev.color)}">
+                ${ev.all_day ? '' : `<span class="opacity-85 mr-1">${formatTimeShort(ev._s)}</span>`}${esc(ev.title)}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+    html += '</div>';
+    container.innerHTML = html;
+    attachCalendarDnD(container);
+  }
+
+  function renderTimeGridView(container, numDays) {
+    const start = new Date(state.calDate);
+    if (numDays === 7) start.setDate(start.getDate() - start.getDay());
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + numDays);
+    const events = getExpandedEventsForRange(state.activeCalendarId, start, end);
+    const today = new Date(2026, 11, 14);
+
+    const days = Array.from({ length: numDays }, (_, i) => {
+      const dd = new Date(start);
+      dd.setDate(start.getDate() + i);
+      return dd;
+    });
+
+    let html = `
+      <div class="min-w-[640px]">
+        <div class="grid sticky top-0 bg-white dark:bg-[#282a2c] z-10 border-b border-[#dadce0] dark:border-[#3c4043]" style="grid-template-columns: 60px repeat(${numDays}, 1fr)">
+          <div class="p-2 text-[10px] text-[#5f6368] text-right">GMT</div>
+          ${days.map((dd) => {
+            const isToday = sameDay(dd, today);
+            return `<div class="p-2 text-center border-l border-[#dadce0] dark:border-[#3c4043]">
+              <div class="text-[11px] uppercase text-[#5f6368]">${DAYS_ES[dd.getDay()]}</div>
+              <div class="w-8 h-8 mx-auto mt-0.5 rounded-full flex items-center justify-center text-sm font-semibold ${isToday ? 'bg-[#1a73e8] text-white' : ''}">${dd.getDate()}</div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="grid relative" style="grid-template-columns: 60px repeat(${numDays}, 1fr)">
+          <div>
+            ${Array.from({ length: 24 }, (_, h) => `<div class="h-12 text-[10px] text-[#5f6368] pr-2 text-right -mt-2">${String(h).padStart(2, '0')}:00</div>`).join('')}
+          </div>
+          ${days.map((dd) => {
+            const isoDay = `${dd.getFullYear()}-${String(dd.getMonth() + 1).padStart(2, '0')}-${String(dd.getDate()).padStart(2, '0')}`;
+            const dayEvs = events.filter((e) => sameDay(e._s, dd));
+            return `
+              <div class="relative border-l border-[#dadce0] dark:border-[#3c4043]">
+                ${Array.from({ length: 24 }, (_, h) => `
+                  <div class="h-12 border-b border-[#f1f3f4] dark:border-[#3c4043]/60 hover:bg-[#e8f0fe]/40 cursor-pointer"
+                       data-drop-date="${isoDay}" data-drop-hour="${h}"
+                       onclick="window._app.openEventModal(null, '${isoDay}', ${h})"></div>
+                `).join('')}
+                ${dayEvs.map((ev) => {
+                  const topMin = ev.all_day ? 0 : ev._s.getHours() * 60 + ev._s.getMinutes();
+                  const durMin = ev.all_day ? 60 : Math.max(30, (ev._e - ev._s) / 60000);
+                  const topPx = (topMin / 60) * 48;
+                  const heightPx = (durMin / 60) * 48;
+                  return `
+                    <div draggable="${!isReadOnly()}" data-drag-ev="${ev.id}"
+                         onclick="event.stopPropagation(); window._app.openEventModal('${ev.id}')"
+                         class="absolute left-1 right-1 rounded-lg px-2 py-1 text-white text-xs shadow cursor-grab overflow-hidden"
+                         style="top:${topPx}px; height:${heightPx}px; background:${esc(ev.color)}">
+                      <div class="font-semibold truncate">${esc(ev.title)}</div>
+                      <div class="text-[10px] opacity-90">${ev.all_day ? 'Todo el día' : formatTimeShort(ev._s) + ' - ' + formatTimeShort(ev._e)}</div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+    container.innerHTML = html;
+    attachCalendarDnD(container);
+  }
+
+  function renderYearView(container) {
+    const y = state.calDate.getFullYear();
+    const events = getExpandedEventsForRange(state.activeCalendarId, new Date(y, 0, 1), new Date(y, 11, 31));
+    const eventDays = new Set(events.map((e) => `${e._s.getMonth()}-${e._s.getDate()}`));
+
+    container.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4">
+      ${MONTHS_ES.map((mName, mIdx) => {
+        const firstDay = new Date(y, mIdx, 1).getDay();
+        const daysInMonth = new Date(y, mIdx + 1, 0).getDate();
+        let cells = '';
+        for (let i = 0; i < firstDay; i++) cells += '<div></div>';
+        for (let d = 1; d <= daysInMonth; d++) {
+          const hasEv = eventDays.has(`${mIdx}-${d}`);
+          cells += `<button onclick="window._app.jumpToDate(${y},${mIdx},${d})" class="w-7 h-7 mx-auto rounded-full text-xs flex flex-col items-center justify-center hover:bg-[#e8f0fe] ${hasEv ? 'font-bold text-[#1a73e8] bg-[#e8f0fe]/60' : ''}">${d}</button>`;
+        }
+        return `<div class="border border-[#dadce0] dark:border-[#3c4043] rounded-xl p-3">
+          <div class="font-semibold text-sm mb-2 text-[#1a73e8]">${mName}</div>
+          <div class="grid grid-cols-7 gap-1 text-[10px] text-[#5f6368] text-center mb-1">${DAYS_ES.map((x) => `<div>${x[0]}</div>`).join('')}</div>
+          <div class="grid grid-cols-7 gap-y-1 text-center">${cells}</div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  function attachCalendarDnD(container) {
+    let draggedId = null;
+    container.querySelectorAll('[data-drag-ev]').forEach((el) => {
+      el.addEventListener('dragstart', (e) => {
+        draggedId = el.dataset.dragEv;
+        e.dataTransfer.setData('text/plain', draggedId);
+      });
+    });
+    container.querySelectorAll('[data-drop-date]').forEach((zone) => {
+      zone.addEventListener('dragover', (e) => e.preventDefault());
+      zone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        if (isReadOnly()) return;
+        const id = e.dataTransfer.getData('text/plain') || draggedId;
+        const ev = state.events.find((x) => x.id === id);
+        if (!ev) return;
+        const targetDate = zone.dataset.dropDate;
+        const targetHour = zone.dataset.dropHour !== undefined ? parseInt(zone.dataset.dropHour, 10) : null;
+        const oldS = new Date(ev.start_iso);
+        const oldE = new Date(ev.end_iso);
+        const dur = oldE.getTime() - oldS.getTime();
+        const [yy, mm, dd] = targetDate.split('-').map(Number);
+        const newS = new Date(yy, mm - 1, dd, targetHour !== null ? targetHour : oldS.getHours(), targetHour !== null ? 0 : oldS.getMinutes());
+        const newE = new Date(newS.getTime() + dur);
+        const pad = (n) => String(n).padStart(2, '0');
+        const toLocalIso = (dt) => `${dt.getFullYear()}-${pad(dt.getMonth()+1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}:00`;
+
+        const res = await rpc('upsert_event', {
+          event: {
+            ...ev,
+            start_iso: toLocalIso(newS),
+            end_iso: toLocalIso(newE),
+            assignees: JSON.parse(ev.assignees_json || '[]'),
+            links: JSON.parse(ev.links_json || '[]'),
+          }
+        });
+        if (res.ok && res.event) {
+          const idx = state.events.findIndex((x) => x.id === res.event.id);
+          if (idx >= 0) state.events[idx] = res.event;
+          toast('Evento movido correctamente', 'success');
+          renderMain();
+        }
+      });
+    });
+  }
+
+  // =========================================================================
+  // 7. SPREADSHEET MODULE (Formulas, Formatting, Merge, Sort, Filter, CSV/XLS)
+  // =========================================================================
+  function colName(idx) {
+    let s = '';
+    let n = idx + 1;
+    while (n > 0) {
+      const r = (n - 1) % 26;
+      s = String.fromCharCode(65 + r) + s;
+      n = Math.floor((n - 1) / 26);
+    }
+    return s;
+  }
+
+  function parseCellKey(key) {
+    const m = /^([A-Z]+)(\d+)$/.exec(key.toUpperCase());
+    if (!m) return null;
+    let c = 0;
+    for (let i = 0; i < m[1].length; i++) c = c * 26 + (m[1].charCodeAt(i) - 64);
+    return { r: parseInt(m[2], 10) - 1, c: c - 1 };
+  }
+
+  function getCellObj(tabId, r, c) {
+    const key = colName(c) + (r + 1);
+    return state.cells.find((x) => x.sheet_id === tabId && x.cell_key === key);
+  }
+
+  function evalFormula(tabId, formula, visited = new Set()) {
+    if (!formula || !formula.startsWith('=')) return formula;
+    const expr = formula.slice(1).trim();
+
+    const getVal = (ref) => {
+      if (visited.has(ref)) return 0;
+      const p = parseCellKey(ref);
+      if (!p) return 0;
+      const cell = getCellObj(tabId, p.r, p.c);
+      if (!cell) return 0;
+      if (cell.formula) {
+        visited.add(ref);
+        const v = evalFormula(tabId, cell.formula, visited);
+        visited.delete(ref);
+        return v;
+      }
+      const n = Number(cell.value);
+      return cell.value !== '' && !isNaN(n) ? n : cell.value;
+    };
+
+    const expandRange = (arg) => {
+      const parts = arg.split(':').map((s) => s.trim());
+      if (parts.length === 2) {
+        const a = parseCellKey(parts[0]);
+        const b = parseCellKey(parts[1]);
+        if (!a || !b) return [];
+        const vals = [];
+        for (let r = Math.min(a.r, b.r); r <= Math.max(a.r, b.r); r++) {
+          for (let c = Math.min(a.c, b.c); c <= Math.max(a.c, b.c); c++) {
+            vals.push(getVal(colName(c) + (r + 1)));
+          }
+        }
+        return vals;
+      }
+      return [getVal(arg)];
+    };
+
+    const collectNums = (argsStr) => {
+      const nums = [];
+      for (const part of argsStr.split(',')) {
+        for (const v of expandRange(part.trim())) {
+          const n = Number(v);
+          if (v !== '' && !isNaN(n)) nums.push(n);
+        }
+      }
+      return nums;
+    };
+
+    try {
+      const fnMatch = /^(SUM|AVERAGE|COUNT|MIN|MAX|IF)\((.*)\)$/i.exec(expr);
+      if (fnMatch) {
+        const fn = fnMatch[1].toUpperCase();
+        const args = fnMatch[2];
+        if (fn === 'SUM') return collectNums(args).reduce((a, b) => a + b, 0);
+        if (fn === 'AVERAGE') {
+          const ns = collectNums(args);
+          return ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : 0;
+        }
+        if (fn === 'COUNT') return collectNums(args).length;
+        if (fn === 'MIN') {
+          const ns = collectNums(args);
+          return ns.length ? Math.min(...ns) : 0;
+        }
+        if (fn === 'MAX') {
+          const ns = collectNums(args);
+          return ns.length ? Math.max(...ns) : 0;
+        }
+        if (fn === 'IF') {
+          // Parse 3 arguments respecting quotes
+          const parts = [];
+          let cur = '', inQ = false;
+          for (const ch of args) {
+            if (ch === '"') inQ = !inQ;
+            if (ch === ',' && !inQ) { parts.push(cur.trim()); cur = ''; }
+            else cur += ch;
+          }
+          parts.push(cur.trim());
+          if (parts.length < 3) return '#ERR';
+          const condMatch = /^(.+?)(>=|<=|!=|=|>|<)(.+)$/.exec(parts[0]);
+          let cond = false;
+          if (condMatch) {
+            const left = /^[A-Z]+\d+$/i.test(condMatch[1].trim()) ? getVal(condMatch[1].trim()) : condMatch[1].trim().replace(/^"|"$/g, '');
+            const rightRaw = condMatch[3].trim().replace(/^"|"$/g, '');
+            const right = /^[A-Z]+\d+$/i.test(rightRaw) ? getVal(rightRaw) : (isNaN(Number(rightRaw)) ? rightRaw : Number(rightRaw));
+            const op = condMatch[2];
+            if (op === '>') cond = Number(left) > Number(right);
+            else if (op === '<') cond = Number(left) < Number(right);
+            else if (op === '>=') cond = Number(left) >= Number(right);
+            else if (op === '<=') cond = Number(left) <= Number(right);
+            else if (op === '=') cond = String(left) == String(right);
+            else if (op === '!=') cond = String(left) != String(right);
+          }
+          const chosen = cond ? parts[1] : parts[2];
+          if (/^".*"$/.test(chosen)) return chosen.slice(1, -1);
+          if (/^[A-Z]+\d+$/i.test(chosen)) return getVal(chosen);
+          return chosen;
+        }
+      }
+      // Simple arithmetic with cell refs
+      const replaced = expr.replace(/\b([A-Z]+\d+)\b/gi, (_, ref) => {
+        const v = getVal(ref);
+        return isNaN(Number(v)) ? 0 : Number(v);
+      });
+      if (/^[0-9+\-*/().\s]+$/.test(replaced)) {
+        return Function('"use strict"; return (' + replaced + ')')();
+      }
+      return '#ERR';
+    } catch {
+      return '#ERR';
+    }
+  }
+
+  function formatCellDisplay(tabId, cell) {
+    if (!cell) return '';
+    let raw = cell.formula ? evalFormula(tabId, cell.formula) : cell.value;
+    const fmt = JSON.parse(cell.format_json || '{}');
+    if (raw === '' || raw === null || raw === undefined) return '';
+    const num = Number(raw);
+    if (fmt.numFmt === 'currency' && !isNaN(num)) {
+      return '$' + num.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    if (fmt.numFmt === 'percent' && !isNaN(num)) {
+      return (num * 100).toFixed(1) + '%';
+    }
+    if (fmt.numFmt === 'date') {
+      const d = new Date(raw);
+      if (!isNaN(d)) return d.toLocaleDateString('es-MX');
+    }
+    return String(raw);
+  }
+
+  function renderSpreadsheetModule(vp) {
+    const docs = state.documents.filter((d) => d.type === 'spreadsheet' && !d.is_trashed);
+    if (!docs.some((d) => d.id === state.activeSheetDocId) && docs.length) {
+      state.activeSheetDocId = docs[0].id;
+    }
+    const tabs = state.sheets.filter((s) => s.document_id === state.activeSheetDocId).sort((a, b) => a.position - b.position);
+    if (!tabs.some((t) => t.id === state.activeTabId) && tabs.length) {
+      state.activeTabId = tabs[0].id;
+    }
+    const tab = tabs.find((t) => t.id === state.activeTabId);
+    if (!tab) {
+      vp.innerHTML = '<div class="p-8 text-center text-sm text-[#5f6368]">No hay hojas de cálculo disponibles. Crea una nueva desde el botón "+".</div>';
+      return;
+    }
+
+    const activeCellKey = colName(state.selectedCell.c) + (state.selectedCell.r + 1);
+    const activeCell = getCellObj(tab.id, state.selectedCell.r, state.selectedCell.c);
+    const activeFmt = activeCell ? JSON.parse(activeCell.format_json || '{}') : {};
+    const ro = isReadOnly();
+
+    vp.innerHTML = `
+      <div class="h-full flex flex-col bg-white dark:bg-[#282a2c] rounded-2xl border border-[#dadce0] dark:border-[#3c4043] overflow-hidden fade-in">
+        <!-- Header -->
+        <div class="px-4 py-2.5 border-b border-[#dadce0] dark:border-[#3c4043] flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <i data-lucide="table" class="w-5 h-5 text-[#0f9d58]"></i>
+            <select id="sheetDocSelector" class="text-sm font-semibold bg-transparent outline-none cursor-pointer">
+              ${docs.map((d) => `<option value="${d.id}" ${d.id === state.activeSheetDocId ? 'selected' : ''}>${esc(d.title)}</option>`).join('')}
+            </select>
+            ${ro ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Solo lectura</span>' : ''}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <label class="px-2.5 py-1.5 rounded-lg border border-[#dadce0] dark:border-[#5f6368] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] cursor-pointer flex items-center gap-1">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Importar CSV
+              <input id="csvImportInput" type="file" accept=".csv,.tsv,.txt" class="hidden" />
+            </label>
+            <button onclick="window._app.exportSheetCSV()" class="px-2.5 py-1.5 rounded-lg border border-[#dadce0] dark:border-[#5f6368] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex items-center gap-1"><i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> CSV</button>
+            <button onclick="window._app.exportSheetExcel()" class="px-2.5 py-1.5 rounded-lg border border-[#dadce0] dark:border-[#5f6368] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex items-center gap-1"><i data-lucide="download" class="w-3.5 h-3.5"></i> Excel</button>
+            <button onclick="window._app.duplicateDoc('${state.activeSheetDocId}')" class="px-2.5 py-1.5 rounded-lg border border-[#dadce0] dark:border-[#5f6368] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043]" title="Duplicar documento"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+            <button onclick="window._app.toggleSheetHistory()" class="px-2.5 py-1.5 rounded-lg border border-[#dadce0] dark:border-[#5f6368] hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex items-center gap-1"><i data-lucide="history" class="w-3.5 h-3.5"></i> Historial</button>
+          </div>
+        </div>
+
+        <!-- Formatting Toolbar -->
+        <div class="px-3 py-1.5 bg-[#f8f9fa] dark:bg-[#1e1f20] border-b border-[#dadce0] dark:border-[#3c4043] flex flex-wrap items-center gap-1 text-xs">
+          <button onclick="window._app.sheetCopy()" class="p-1.5 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]" title="Copiar (Ctrl+C)"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+          <button onclick="window._app.sheetPaste()" class="p-1.5 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]" title="Pegar (Ctrl+V)"><i data-lucide="clipboard-paste" class="w-3.5 h-3.5"></i></button>
+          <div class="h-4 w-px bg-[#dadce0] dark:bg-[#3c4043] mx-1"></div>
+          <button onclick="window._app.toggleFormat('bold')" class="px-2 py-1 rounded font-bold ${activeFmt.bold ? 'bg-[#d2e3fc] text-[#174ea6]' : 'hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]'}" title="Negrita">B</button>
+          <button onclick="window._app.toggleFormat('italic')" class="px-2 py-1 rounded italic ${activeFmt.italic ? 'bg-[#d2e3fc] text-[#174ea6]' : 'hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]'}" title="Cursiva">I</button>
+          <input type="color" id="fmtTextColor" value="${activeFmt.color || '#202124'}" class="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer" title="Color de texto" />
+          <input type="color" id="fmtBgColor" value="${activeFmt.bg || '#ffffff'}" class="w-6 h-6 p-0 border-0 bg-transparent cursor-pointer" title="Color de fondo" />
+          <button onclick="window._app.toggleFormat('border')" class="p-1.5 rounded ${activeFmt.border ? 'bg-[#d2e3fc] text-[#174ea6]' : 'hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]'}" title="Bordes"><i data-lucide="grid" class="w-3.5 h-3.5"></i></button>
+          <div class="h-4 w-px bg-[#dadce0] dark:bg-[#3c4043] mx-1"></div>
+          <button onclick="window._app.setAlign('left')" class="p-1.5 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]" title="Alinear izquierda"><i data-lucide="align-left" class="w-3.5 h-3.5"></i></button>
+          <button onclick="window._app.setAlign('center')" class="p-1.5 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]" title="Centrar"><i data-lucide="align-center" class="w-3.5 h-3.5"></i></button>
+          <button onclick="window._app.setAlign('right')" class="p-1.5 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]" title="Alinear derecha"><i data-lucide="align-right" class="w-3.5 h-3.5"></i></button>
+          <div class="h-4 w-px bg-[#dadce0] dark:bg-[#3c4043] mx-1"></div>
+          <select id="fmtNumSelect" class="bg-white dark:bg-[#282a2c] border border-[#dadce0] dark:border-[#5f6368] rounded px-1.5 py-1 outline-none">
+            <option value="general" ${!activeFmt.numFmt || activeFmt.numFmt === 'general' ? 'selected' : ''}>General</option>
+            <option value="currency" ${activeFmt.numFmt === 'currency' ? 'selected' : ''}>Moneda ($)</option>
+            <option value="percent" ${activeFmt.numFmt === 'percent' ? 'selected' : ''}>Porcentaje (%)</option>
+            <option value="date" ${activeFmt.numFmt === 'date' ? 'selected' : ''}>Fecha</option>
+          </select>
+          <button onclick="window._app.mergeSelection()" class="px-2 py-1 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043] flex items-center gap-1" title="Combinar celdas"><i data-lucide="combine" class="w-3.5 h-3.5"></i> Combinar</button>
+          <button onclick="window._app.sortActiveCol(true)" class="px-2 py-1 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]" title="Ordenar A-Z">A-Z</button>
+          <button onclick="window._app.sortActiveCol(false)" class="px-2 py-1 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]" title="Ordenar Z-A">Z-A</button>
+          <div class="h-4 w-px bg-[#dadce0] dark:bg-[#3c4043] mx-1"></div>
+          <button onclick="window._app.modifyGridSize(1,0)" class="px-2 py-1 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]">+Fila</button>
+          <button onclick="window._app.modifyGridSize(-1,0)" class="px-2 py-1 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]">-Fila</button>
+          <button onclick="window._app.modifyGridSize(0,1)" class="px-2 py-1 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]">+Col</button>
+          <button onclick="window._app.modifyGridSize(0,-1)" class="px-2 py-1 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]">-Col</button>
+          <div class="ml-auto flex items-center gap-1">
+            <input id="sheetSearchInput" type="text" value="${esc(state.sheetSearch)}" placeholder="Buscar/Filtrar..." class="bg-white dark:bg-[#282a2c] border border-[#dadce0] dark:border-[#5f6368] rounded px-2 py-1 text-xs w-32 outline-none focus:border-[#1a73e8]" />
+          </div>
+        </div>
+
+        <!-- Formula Bar -->
+        <div class="px-3 py-1.5 border-b border-[#dadce0] dark:border-[#3c4043] flex items-center gap-2 text-sm">
+          <span id="activeCellRef" class="w-16 text-center font-mono text-xs font-semibold bg-[#f1f3f4] dark:bg-[#3c4043] py-1 rounded">${activeCellKey}</span>
+          <span class="font-serif italic text-[#5f6368] font-semibold px-1">fx</span>
+          <input id="formulaBarInput" type="text" ${ro ? 'disabled' : ''} value="${esc(activeCell ? (activeCell.formula || activeCell.value) : '')}" placeholder="Escribe un valor o fórmula (=SUM(B2:D2), =IF(...))" class="flex-1 bg-transparent outline-none text-sm font-mono" />
+        </div>
+
+        <!-- Grid + Optional History Drawer -->
+        <div class="flex-1 flex min-h-0 relative">
+          <div id="sheetGridWrap" class="flex-1 overflow-auto relative"></div>
+          ${state.showHistoryDrawer ? `
+            <div class="w-72 border-l border-[#dadce0] dark:border-[#3c4043] bg-[#f8f9fa] dark:bg-[#1e1f20] p-3 overflow-y-auto shrink-0">
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-semibold text-xs uppercase text-[#5f6368]">Historial de cambios</span>
+                <button onclick="window._app.toggleSheetHistory()" class="text-xs text-[#1a73e8]">Cerrar</button>
+              </div>
+              <div class="space-y-2">
+                ${state.history.filter((h) => h.document_id === state.activeSheetDocId).slice(0, 30).map((h) => `
+                  <div class="bg-white dark:bg-[#282a2c] p-2 rounded-lg border border-[#dadce0] dark:border-[#3c4043] text-xs">
+                    <div class="font-medium">${esc(h.summary)}</div>
+                    <div class="text-[10px] text-[#5f6368] mt-0.5">${esc(h.user_name)} • ${formatTimeShort(h.created_at)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Bottom Tabs -->
+        <div class="px-3 py-1.5 bg-[#f8f9fa] dark:bg-[#1e1f20] border-t border-[#dadce0] dark:border-[#3c4043] flex items-center gap-1 overflow-x-auto">
+          ${!ro ? `<button onclick="window._app.addSheetTab()" class="p-1.5 rounded hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]" title="Agregar hoja"><i data-lucide="plus" class="w-4 h-4"></i></button>` : ''}
+          ${tabs.map((t) => `
+            <div class="flex items-center rounded-t-lg border-b-2 ${t.id === tab.id ? 'bg-white dark:bg-[#282a2c] border-[#1a73e8] text-[#1a73e8] font-medium' : 'border-transparent hover:bg-[#e8eaed] dark:hover:bg-[#3c4043]'}">
+              <button onclick="window._app.selectTab('${t.id}')" ondblclick="window._app.renameTab('${t.id}')" class="px-3 py-1.5 text-xs whitespace-nowrap">${esc(t.name)}</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('sheetDocSelector').onchange = (e) => {
+      state.activeSheetDocId = e.target.value;
+      const first = state.sheets.find((s) => s.document_id === state.activeSheetDocId);
+      if (first) state.activeTabId = first.id;
+      renderMain();
+    };
+    document.getElementById('fmtTextColor').onchange = (e) => applyFormatToSelection({ color: e.target.value });
+    document.getElementById('fmtBgColor').onchange = (e) => applyFormatToSelection({ bg: e.target.value });
+    document.getElementById('fmtNumSelect').onchange = (e) => applyFormatToSelection({ numFmt: e.target.value });
+    document.getElementById('sheetSearchInput').oninput = (e) => { state.sheetSearch = e.target.value; renderSheetGrid(tab); };
+    document.getElementById('csvImportInput').onchange = handleCSVImport;
+
+    const fbar = document.getElementById('formulaBarInput');
+    fbar.onkeydown = async (e) => {
+      if (e.key === 'Enter') {
+        await commitCellEdit(tab.id, state.selectedCell.r, state.selectedCell.c, fbar.value);
+        state.selectedCell.r = Math.min(tab.row_count - 1, state.selectedCell.r + 1);
+        renderMain();
+      }
+    };
+
+    renderSheetGrid(tab);
+  }
+
+  function renderSheetGrid(tab) {
+    const wrap = document.getElementById('sheetGridWrap');
+    if (!wrap) return;
+    const colWidths = JSON.parse(tab.col_widths_json || '{}');
+    const rowHeights = JSON.parse(tab.row_heights_json || '{}');
+    const merges = JSON.parse(tab.merges_json || '[]');
+    const search = state.sheetSearch.trim().toLowerCase();
+
+    const skipSet = new Set();
+    const spanMap = new Map();
+    for (const m of merges) {
+      spanMap.set(`${m.r1},${m.c1}`, { rs: m.r2 - m.r1 + 1, cs: m.c2 - m.c1 + 1 });
+      for (let r = m.r1; r <= m.r2; r++) {
+        for (let c = m.c1; c <= m.c2; c++) {
+          if (r !== m.r1 || c !== m.c1) skipSet.add(`${r},${c}`);
+        }
+      }
+    }
+
+    let html = '<table class="border-collapse table-fixed text-xs select-none">';
+    html += '<thead><tr><th class="w-10 h-6 bg-[#f1f3f4] dark:bg-[#3c4043] border border-[#dadce0] dark:border-[#5f6368] sticky top-0 left-0 z-30"></th>';
+    for (let c = 0; c < tab.col_count; c++) {
+      const w = colWidths[c] || 100;
+      html += `<th style="width:${w}px;min-width:${w}px" class="h-6 bg-[#f1f3f4] dark:bg-[#3c4043] border border-[#dadce0] dark:border-[#5f6368] font-medium text-[#5f6368] dark:text-[#e8eaed] sticky top-0 z-20 relative">
+        ${colName(c)}
+        <div class="col-resizer" data-resize-col="${c}"></div>
+      </th>`;
+    }
+    html += '</tr></thead><tbody>';
+
+    for (let r = 0; r < tab.row_count; r++) {
+      const rh = rowHeights[r] || 26;
+      // Optional search filter: if search is active and row > 0, check if any cell in row matches
+      if (search && r > 0) {
+        let rowHasMatch = false;
+        for (let c = 0; c < tab.col_count; c++) {
+          const cell = getCellObj(tab.id, r, c);
+          const disp = formatCellDisplay(tab.id, cell).toLowerCase();
+          if (disp.includes(search)) { rowHasMatch = true; break; }
+        }
+        if (!rowHasMatch) continue;
+      }
+
+      html += `<tr style="height:${rh}px">
+        <td class="w-10 bg-[#f1f3f4] dark:bg-[#3c4043] border border-[#dadce0] dark:border-[#5f6368] text-center text-[#5f6368] dark:text-[#e8eaed] sticky left-0 z-10 relative">
+          ${r + 1}
+          <div class="row-resizer" data-resize-row="${r}"></div>
+        </td>`;
+
+      for (let c = 0; c < tab.col_count; c++) {
+        if (skipSet.has(`${r},${c}`)) continue;
+        const sp = spanMap.get(`${r},${c}`);
+        const attrs = sp ? `rowspan="${sp.rs}" colspan="${sp.cs}"` : '';
+        const key = colName(c) + (r + 1);
+        const cell = getCellObj(tab.id, r, c);
+        const fmt = cell ? JSON.parse(cell.format_json || '{}') : {};
+        const disp = formatCellDisplay(tab.id, cell);
+        const isSel = state.selectedCell.r === r && state.selectedCell.c === c;
+        const inRng = state.selRange && r >= Math.min(state.selRange.r1, state.selRange.r2) && r <= Math.max(state.selRange.r1, state.selRange.r2) && c >= Math.min(state.selRange.c1, state.selRange.c2) && c <= Math.max(state.selRange.c1, state.selRange.c2);
+
+        const style = [
+          fmt.bold ? 'font-weight:700' : '',
+          fmt.italic ? 'font-style:italic' : '',
+          fmt.color ? `color:${fmt.color}` : '',
+          fmt.bg ? `background-color:${fmt.bg}` : '',
+          fmt.align ? `text-align:${fmt.align}` : '',
+          fmt.border ? 'border:1.5px solid #202124' : '',
+        ].filter(Boolean).join(';');
+
+        html += `<td ${attrs} data-r="${r}" data-c="${c}" data-key="${key}" style="${style}"
+          class="sheet-cell px-1.5 border border-[#e0e0e0] dark:border-[#3c4043] cursor-cell ${isSel ? 'selected' : ''} ${inRng ? 'in-range' : ''}">${esc(disp)}</td>`;
+      }
+      html += '</tr>';
+    }
+    html += '</tbody></table>';
+    wrap.innerHTML = html;
+
+    // Cell selection & inline editing
+    let draggingSel = false;
+    wrap.querySelectorAll('.sheet-cell').forEach((td) => {
+      td.addEventListener('mousedown', (e) => {
+        const r = parseInt(td.dataset.r, 10);
+        const c = parseInt(td.dataset.c, 10);
+        if (e.shiftKey) {
+          state.selRange = { r1: state.selectedCell.r, c1: state.selectedCell.c, r2: r, c2: c };
+        } else {
+          state.selectedCell = { r, c };
+          state.selRange = { r1: r, c1: c, r2: r, c2: c };
+          draggingSel = true;
+        }
+        notifyEditing(td.dataset.key);
+        updateFormulaBarFromSel(tab.id);
+        highlightCells(wrap);
+      });
+      td.addEventListener('mouseenter', () => {
+        if (draggingSel) {
+          state.selRange.r2 = parseInt(td.dataset.r, 10);
+          state.selRange.c2 = parseInt(td.dataset.c, 10);
+          highlightCells(wrap);
+        }
+      });
+      td.addEventListener('dblclick', () => {
+        if (isReadOnly()) return;
+        startInlineCellEdit(td, tab.id, parseInt(td.dataset.r, 10), parseInt(td.dataset.c, 10));
+      });
+    });
+    window.addEventListener('mouseup', () => { draggingSel = false; }, { once: true });
+
+    // Column & Row resizing
+    wrap.querySelectorAll('.col-resizer').forEach((rz) => {
+      rz.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        const col = parseInt(rz.dataset.resizeCol, 10);
+        const startX = e.clientX;
+        const startW = colWidths[col] || 100;
+        const onMove = (me) => {
+          colWidths[col] = Math.max(45, startW + (me.clientX - startX));
+          tab.col_widths_json = JSON.stringify(colWidths);
+          renderSheetGrid(tab);
+        };
+        const onUp = async () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          await rpc('upsert_sheet_meta', { sheet: { ...tab, col_widths: colWidths, row_heights: rowHeights, merges } });
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    });
+
+    wrap.querySelectorAll('.row-resizer').forEach((rz) => {
+      rz.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        const row = parseInt(rz.dataset.resizeRow, 10);
+        const startY = e.clientY;
+        const startH = rowHeights[row] || 26;
+        const onMove = (me) => {
+          rowHeights[row] = Math.max(20, startH + (me.clientY - startY));
+          tab.row_heights_json = JSON.stringify(rowHeights);
+          renderSheetGrid(tab);
+        };
+        const onUp = async () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          await rpc('upsert_sheet_meta', { sheet: { ...tab, col_widths: colWidths, row_heights: rowHeights, merges } });
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    });
+
+    renderSpreadsheetPresence();
+  }
+
+  function renderSpreadsheetPresence() {
+    const wrap = document.getElementById('sheetGridWrap');
+    if (!wrap) return;
+    wrap.querySelectorAll('.remote-cursor-badge').forEach((el) => el.remove());
+    for (const u of state.onlineUsers) {
+      if (u.userName !== state.userName && u.editingTarget) {
+        const td = wrap.querySelector(`[data-key="${u.editingTarget}"]`);
+        if (td) {
+          const badge = document.createElement('span');
+          badge.className = 'remote-cursor-badge absolute -top-4 left-0 text-[9px] text-white px-1 rounded pointer-events-none z-30';
+          badge.style.background = u.color || '#d93025';
+          badge.textContent = u.userName;
+          td.appendChild(badge);
+        }
+      }
+    }
+  }
+
+  function highlightCells(wrap) {
+    wrap.querySelectorAll('.sheet-cell').forEach((td) => {
+      const r = parseInt(td.dataset.r, 10);
+      const c = parseInt(td.dataset.c, 10);
+      const isSel = state.selectedCell.r === r && state.selectedCell.c === c;
+      const inRng = state.selRange && r >= Math.min(state.selRange.r1, state.selRange.r2) && r <= Math.max(state.selRange.r1, state.selRange.r2) && c >= Math.min(state.selRange.c1, state.selRange.c2) && c <= Math.max(state.selRange.c1, state.selRange.c2);
+      td.classList.toggle('selected', isSel);
+      td.classList.toggle('in-range', !!inRng && !isSel);
+    });
+  }
+
+  function updateFormulaBarFromSel(tabId) {
+    const refEl = document.getElementById('activeCellRef');
+    const fb = document.getElementById('formulaBarInput');
+    if (!refEl || !fb) return;
+    refEl.textContent = colName(state.selectedCell.c) + (state.selectedCell.r + 1);
+    const cell = getCellObj(tabId, state.selectedCell.r, state.selectedCell.c);
+    fb.value = cell ? (cell.formula || cell.value) : '';
+  }
+
+  function startInlineCellEdit(td, tabId, r, c) {
+    const cell = getCellObj(tabId, r, c);
+    const initial = cell ? (cell.formula || cell.value) : '';
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = initial;
+    inp.className = 'w-full h-full px-1 outline-none bg-white dark:bg-[#202124] text-xs font-mono';
+    td.innerHTML = '';
+    td.appendChild(inp);
+    inp.focus();
+    const finish = async (save) => {
+      if (save) await commitCellEdit(tabId, r, c, inp.value);
+      renderMain();
+    };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); state.selectedCell.r++; finish(true); }
+      else if (e.key === 'Tab') { e.preventDefault(); state.selectedCell.c++; finish(true); }
+      else if (e.key === 'Escape') finish(false);
+    };
+    inp.onblur = () => finish(true);
+  }
+
+  async function commitCellEdit(tabId, r, c, rawText) {
+    const key = colName(c) + (r + 1);
+    const existing = getCellObj(tabId, r, c);
+    const fmt = existing ? JSON.parse(existing.format_json || '{}') : {};
+    const isFormula = String(rawText).trim().startsWith('=');
+    const res = await rpc('upsert_cells', {
+      sheet_id: tabId,
+      cells: [{ cell_key: key, value: isFormula ? '' : rawText, formula: isFormula ? rawText.trim() : null, format: fmt }]
+    });
+    if (res.ok && res.cells) {
+      for (const sc of res.cells) {
+        const idx = state.cells.findIndex((x) => x.sheet_id === sc.sheet_id && x.cell_key === sc.cell_key);
+        if (idx >= 0) state.cells[idx] = sc;
+        else state.cells.push(sc);
+      }
+    }
+  }
+
+  async function applyFormatToSelection(patch) {
+    if (isReadOnly()) return;
+    const rng = state.selRange || { r1: state.selectedCell.r, c1: state.selectedCell.c, r2: state.selectedCell.r, c2: state.selectedCell.c };
+    const updates = [];
+    for (let r = Math.min(rng.r1, rng.r2); r <= Math.max(rng.r1, rng.r2); r++) {
+      for (let c = Math.min(rng.c1, rng.c2); c <= Math.max(rng.c1, rng.c2); c++) {
+        const key = colName(c) + (r + 1);
+        const ex = getCellObj(state.activeTabId, r, c);
+        const fmt = ex ? JSON.parse(ex.format_json || '{}') : {};
+        Object.assign(fmt, patch);
+        updates.push({ cell_key: key, value: ex ? ex.value : '', formula: ex ? ex.formula : null, format: fmt });
+      }
+    }
+    const res = await rpc('upsert_cells', { sheet_id: state.activeTabId, cells: updates });
+    if (res.ok && res.cells) {
+      for (const sc of res.cells) {
+        const idx = state.cells.findIndex((x) => x.sheet_id === sc.sheet_id && x.cell_key === sc.cell_key);
+        if (idx >= 0) state.cells[idx] = sc;
+        else state.cells.push(sc);
+      }
+      renderMain();
+    }
+  }
+
+  async function handleCSVImport(e) {
+    const file = e.target.files[0];
+    if (!file || isReadOnly()) return;
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
+    const updates = [];
+    lines.slice(0, 50).forEach((line, r) => {
+      const cols = line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)|\t/);
+      cols.slice(0, 20).forEach((val, c) => {
+        const clean = val.replace(/^"|"$/g, '').replace(/""/g, '"');
+        updates.push({ cell_key: colName(c) + (r + 1), value: clean, formula: clean.startsWith('=') ? clean : null, format: {} });
+      });
+    });
+    const res = await rpc('upsert_cells', { sheet_id: state.activeTabId, cells: updates });
+    if (res.ok && res.cells) {
+      for (const sc of res.cells) {
+        const idx = state.cells.findIndex((x) => x.sheet_id === sc.sheet_id && x.cell_key === sc.cell_key);
+        if (idx >= 0) state.cells[idx] = sc;
+        else state.cells.push(sc);
+      }
+      toast(`Importadas ${lines.length} filas`, 'success');
+      renderMain();
+    }
+  }
+
+  // =========================================================================
+  // 8. OTHER SIDEBAR VIEWS (Projects, Activity, Shared, Trash, Settings)
+  // =========================================================================
+  function renderProjects(vp) {
+    const projs = state.documents.filter((d) => d.type === 'project' && !d.is_trashed);
+    vp.innerHTML = `
+      <div class="max-w-5xl mx-auto space-y-4 fade-in">
+        <div class="flex items-center justify-between">
+          <h1 class="text-xl font-semibold">Proyectos y Equipos</h1>
+          <button onclick="window._app.openCreateDocModal('project')" class="bg-[#1a73e8] text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-[#1765cc]">+ Nuevo Proyecto</button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          ${projs.map((d) => {
+            const p = state.projects.find((x) => x.document_id === d.id) || {};
+            const team = JSON.parse(p.team_json || '[]');
+            return `
+              <div class="bg-white dark:bg-[#282a2c] p-5 rounded-2xl border border-[#dadce0] dark:border-[#3c4043] space-y-3">
+                <div class="flex items-start justify-between">
+                  <div>
+                    <h3 class="font-semibold text-base">${esc(d.title)}</h3>
+                    <span class="inline-block mt-1 text-xs px-2.5 py-0.5 rounded-full bg-[#e8f0fe] text-[#1a73e8]">${esc(p.status || 'En progreso')}</span>
+                  </div>
+                  <button onclick="window._app.openShareModal('${d.id}')" class="p-1.5 rounded-lg hover:bg-[#f1f3f4] text-[#1a73e8]"><i data-lucide="share-2" class="w-4 h-4"></i></button>
+                </div>
+                <p class="text-sm text-[#5f6368] dark:text-[#9aa0a6]">${esc(p.description || 'Proyecto colaborativo')}</p>
+                <div class="flex flex-wrap gap-1.5">
+                  ${team.map((m) => `<span class="text-xs px-2 py-0.5 rounded-full bg-[#f1f3f4] dark:bg-[#3c4043]">${esc(m)}</span>`).join('')}
+                </div>
+                <div class="pt-2 border-t border-[#dadce0] dark:border-[#3c4043] flex gap-2 text-xs">
+                  <button onclick="window._app.goToNav('calendarios-compartidos')" class="text-[#1a73e8] hover:underline">Ver Calendario</button>
+                  <span>•</span>
+                  <button onclick="window._app.goToNav('hojas')" class="text-[#0f9d58] hover:underline">Abrir Hoja de KPIs</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderActivity(vp) {
+    vp.innerHTML = `
+      <div class="max-w-4xl mx-auto bg-white dark:bg-[#282a2c] rounded-2xl border border-[#dadce0] dark:border-[#3c4043] p-5 fade-in">
+        <h1 class="text-xl font-semibold mb-4">Actividad reciente e historial</h1>
+        <div class="divide-y divide-[#dadce0] dark:divide-[#3c4043]">
+          ${state.history.length ? state.history.slice(0, 40).map((h) => `
+            <div class="py-3 flex items-center justify-between text-sm">
+              <div>
+                <span class="font-medium">${esc(h.user_name)}</span>
+                <span class="text-[#5f6368] dark:text-[#9aa0a6]"> — ${esc(h.summary)}</span>
+              </div>
+              <span class="text-xs text-[#5f6368]">${formatDateShort(h.created_at)} ${formatTimeShort(h.created_at)}</span>
+            </div>
+          `).join('') : '<div class="py-8 text-center text-sm text-[#5f6368]">No hay actividad registrada aún.</div>'}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSharedWithMe(vp) {
+    vp.innerHTML = `
+      <div class="max-w-4xl mx-auto space-y-5 fade-in">
+        <div class="bg-white dark:bg-[#282a2c] p-5 rounded-2xl border border-[#dadce0] dark:border-[#3c4043]">
+          <h2 class="font-semibold mb-2">Unirse a un documento mediante enlace o token</h2>
+          <p class="text-xs text-[#5f6368] dark:text-[#9aa0a6] mb-3">Pega el enlace compartido o código de token que te envió un socio (ej. <code>demo-sheet-edit</code> o <code>demo-cal-edit</code>).</p>
+          <div class="flex gap-2">
+            <input id="joinTokenInput" type="text" placeholder="Pega el enlace (?token=...) o token..." class="flex-1 bg-[#f1f3f4] dark:bg-[#3c4043] rounded-xl px-3.5 py-2 text-sm outline-none" />
+            <button onclick="window._app.joinByToken()" class="bg-[#1a73e8] text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-[#1765cc]">Entrar</button>
+          </div>
+        </div>
+        <div class="bg-white dark:bg-[#282a2c] p-5 rounded-2xl border border-[#dadce0] dark:border-[#3c4043]">
+          <h2 class="font-semibold mb-3">Enlaces activos en este espacio</h2>
+          <div class="space-y-2">
+            ${state.shareLinks.filter((l) => !l.revoked).map((l) => {
+              const doc = state.documents.find((d) => d.id === l.document_id);
+              return `<div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#f8f9fa] dark:bg-[#1e1f20] text-sm">
+                <div>
+                  <div class="font-medium">${esc(doc ? doc.title : l.document_id)}</div>
+                  <div class="text-xs text-[#5f6368]">Permiso: <b>${esc(l.permission)}</b> • Token: <code>${esc(l.token)}</code></div>
+                </div>
+                <button onclick="window._app.openDoc('${l.document_id}')" class="text-xs bg-[#e8f0fe] text-[#1a73e8] px-3 py-1.5 rounded-lg font-medium">Abrir</button>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTrash(vp) {
+    const trashed = state.documents.filter((d) => d.is_trashed);
+    vp.innerHTML = `
+      <div class="max-w-4xl mx-auto bg-white dark:bg-[#282a2c] rounded-2xl border border-[#dadce0] dark:border-[#3c4043] p-5 fade-in">
+        <h1 class="text-xl font-semibold mb-4">Papelera</h1>
+        ${trashed.length ? trashed.map((d) => `
+          <div class="py-3 flex items-center justify-between border-b border-[#dadce0] dark:border-[#3c4043]">
+            <div>
+              <div class="font-medium">${esc(d.title)}</div>
+              <div class="text-xs text-[#5f6368]">${esc(d.type)} • ${formatDateShort(d.updated_at)}</div>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="window._app.trashDoc('${d.id}', false)" class="text-xs px-3 py-1.5 rounded-lg bg-[#e8f0fe] text-[#1a73e8] font-medium">Restaurar</button>
+              <button onclick="window._app.deleteDocForever('${d.id}')" class="text-xs px-3 py-1.5 rounded-lg bg-[#fce8e6] text-[#d93025] font-medium">Eliminar definitivo</button>
+            </div>
+          </div>
+        `).join('') : '<div class="py-8 text-center text-sm text-[#5f6368]">La papelera está vacía.</div>'}
+      </div>
+    `;
+  }
+
+  function renderSettings(vp) {
+    vp.innerHTML = `
+      <div class="max-w-2xl mx-auto bg-white dark:bg-[#282a2c] rounded-2xl border border-[#dadce0] dark:border-[#3c4043] p-6 space-y-5 fade-in">
+        <h1 class="text-xl font-semibold">Configuración</h1>
+        <div>
+          <label class="block text-xs font-medium text-[#5f6368] mb-1">Nombre visible / Invitado</label>
+          <input id="cfgUserName" type="text" value="${esc(state.userName)}" class="w-full bg-[#f1f3f4] dark:bg-[#3c4043] rounded-xl px-3.5 py-2 text-sm outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#5f6368] mb-1">Zona horaria</label>
+          <select id="cfgTimezone" class="w-full bg-[#f1f3f4] dark:bg-[#3c4043] rounded-xl px-3.5 py-2 text-sm outline-none">
+            <option value="America/Tijuana" ${state.timezone === 'America/Tijuana' ? 'selected' : ''}>America/Tijuana (GMT-8)</option>
+            <option value="America/Mexico_City" ${state.timezone === 'America/Mexico_City' ? 'selected' : ''}>America/Mexico_City (GMT-6)</option>
+            <option value="America/Bogota" ${state.timezone === 'America/Bogota' ? 'selected' : ''}>America/Bogota (GMT-5)</option>
+            <option value="Europe/Madrid" ${state.timezone === 'Europe/Madrid' ? 'selected' : ''}>Europe/Madrid (GMT+1)</option>
+          </select>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-medium">Idioma de la plataforma</span>
+          <span class="text-sm px-3 py-1 rounded-lg bg-[#e8f0fe] text-[#1a73e8] font-medium">Español (ES)</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-medium">Modo oscuro</span>
+          <button onclick="window._app.toggleDarkMode()" class="px-4 py-1.5 rounded-xl border border-[#dadce0] dark:border-[#5f6368] text-sm">${state.darkMode ? 'Activado' : 'Desactivado'}</button>
+        </div>
+        <button onclick="window._app.saveSettings()" class="bg-[#1a73e8] text-white text-sm font-medium px-5 py-2 rounded-xl hover:bg-[#1765cc]">Guardar cambios</button>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 9. MODALS (Event Editor, Share & Permissions, Create Doc, Guest Prompt)
+  // =========================================================================
+  function showModal(html) {
+    document.getElementById('modalCard').innerHTML = html;
+    document.getElementById('modalBackdrop').classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+  }
+  function closeModal() {
+    document.getElementById('modalBackdrop').classList.add('hidden');
+  }
+
+  function openGuestPrompt() {
+    showModal(`
+      <div class="p-6 space-y-4">
+        <h2 class="text-lg font-semibold">Unirse como colaborador</h2>
+        <p class="text-sm text-[#5f6368] dark:text-[#9aa0a6]">No necesitas crear una cuenta. Escribe tu nombre para que tus socios vean tus cambios en tiempo real.</p>
+        <input id="guestNameInput" type="text" placeholder="Ej. Carlos Mendoza" value="${esc(state.userName)}" class="w-full bg-[#f1f3f4] dark:bg-[#3c4043] rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+        <div class="flex justify-end gap-2">
+          <button onclick="window._app.saveGuestName()" class="bg-[#1a73e8] text-white text-sm font-medium px-5 py-2 rounded-xl">Entrar al espacio</button>
+        </div>
+      </div>
+    `);
+  }
+
+  function openEventModal(evId, defaultDate = null, defaultHour = 9) {
+    const ev = evId ? state.events.find((e) => e.id === evId) : null;
+    const ro = isReadOnly();
+    const pad = (n) => String(n).padStart(2, '0');
+    const baseDate = defaultDate || `${state.calDate.getFullYear()}-${pad(state.calDate.getMonth()+1)}-${pad(state.calDate.getDate())}`;
+    const sIso = ev ? ev.start_iso.slice(0, 16) : `${baseDate}T${pad(defaultHour)}:00`;
+    const eIso = ev ? ev.end_iso.slice(0, 16) : `${baseDate}T${pad(Math.min(23, defaultHour + 1))}:00`;
+    const assignees = ev ? JSON.parse(ev.assignees_json || '[]').join(', ') : state.userName;
+    const links = ev ? JSON.parse(ev.links_json || '[]').join(', ') : '';
+
+    showModal(`
+      <div class="p-5 space-y-3.5">
+        <div class="flex items-center justify-between border-b border-[#dadce0] dark:border-[#3c4043] pb-3">
+          <h2 class="text-lg font-semibold">${ev ? (ro ? 'Detalles del evento' : 'Editar evento') : 'Nuevo evento'}</h2>
+          <button onclick="window._app.closeModal()" class="p-1 rounded-full hover:bg-[#f1f3f4]"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <input id="evTitle" ${ro ? 'disabled' : ''} type="text" value="${esc(ev ? ev.title : '')}" placeholder="Agregar título del evento" class="w-full text-base font-medium border-b-2 border-[#dadce0] focus:border-[#1a73e8] bg-transparent py-1.5 outline-none" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <div>
+            <label class="text-xs text-[#5f6368]">Inicio</label>
+            <input id="evStart" ${ro ? 'disabled' : ''} type="datetime-local" value="${esc(sIso)}" class="w-full bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-2.5 py-1.5 mt-0.5" />
+          </div>
+          <div>
+            <label class="text-xs text-[#5f6368]">Fin</label>
+            <input id="evEnd" ${ro ? 'disabled' : ''} type="datetime-local" value="${esc(eIso)}" class="w-full bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-2.5 py-1.5 mt-0.5" />
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-sm">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="evAllDay" ${ro ? 'disabled' : ''} type="checkbox" ${ev?.all_day ? 'checked' : ''} class="rounded text-[#1a73e8]" /> Todo el día
+          </label>
+          <select id="evRecurrence" ${ro ? 'disabled' : ''} class="bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-2.5 py-1 text-xs">
+            <option value="none" ${ev?.recurrence === 'none' ? 'selected' : ''}>No se repite</option>
+            <option value="daily" ${ev?.recurrence === 'daily' ? 'selected' : ''}>Todos los días</option>
+            <option value="weekly" ${ev?.recurrence === 'weekly' ? 'selected' : ''}>Cada semana</option>
+            <option value="monthly" ${ev?.recurrence === 'monthly' ? 'selected' : ''}>Cada mes</option>
+            <option value="yearly" ${ev?.recurrence === 'yearly' ? 'selected' : ''}>Cada año</option>
+          </select>
+          <select id="evCategory" ${ro ? 'disabled' : ''} class="bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-2.5 py-1 text-xs">
+            ${CATEGORIES.map((c) => `<option value="${c}" ${ev?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+          </select>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-[#5f6368]">Color:</span>
+          ${COLORS.map((col) => `<button type="button" onclick="document.getElementById('evColor').value='${col}'" class="w-5 h-5 rounded-full border border-white shadow-sm" style="background:${col}"></button>`).join('')}
+          <input id="evColor" type="color" value="${ev ? ev.color : '#1a73e8'}" class="w-6 h-6 bg-transparent border-0" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <input id="evLocation" ${ro ? 'disabled' : ''} type="text" value="${esc(ev ? ev.location : '')}" placeholder="Ubicación o enlace Meet" class="bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-3 py-1.5" />
+          <select id="evReminder" ${ro ? 'disabled' : ''} class="bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-3 py-1.5">
+            <option value="0" ${ev?.reminder_minutes == 0 ? 'selected' : ''}>Sin recordatorio</option>
+            <option value="15" ${!ev || ev?.reminder_minutes == 15 ? 'selected' : ''}>15 minutos antes</option>
+            <option value="30" ${ev?.reminder_minutes == 30 ? 'selected' : ''}>30 minutos antes</option>
+            <option value="60" ${ev?.reminder_minutes == 60 ? 'selected' : ''}>1 hora antes</option>
+          </select>
+        </div>
+        <input id="evAssignees" ${ro ? 'disabled' : ''} type="text" value="${esc(assignees)}" placeholder="Personas responsables (separadas por coma)" class="w-full text-sm bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-3 py-1.5" />
+        <input id="evLinks" ${ro ? 'disabled' : ''} type="text" value="${esc(links)}" placeholder="Enlaces o archivos adjuntos (separados por coma)" class="w-full text-sm bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-3 py-1.5" />
+        <textarea id="evDesc" ${ro ? 'disabled' : ''} rows="2" placeholder="Descripción y notas..." class="w-full text-sm bg-[#f1f3f4] dark:bg-[#3c4043] rounded-lg px-3 py-1.5">${esc(ev ? ev.description : '')}</textarea>
+        <div class="flex justify-between pt-2 border-t border-[#dadce0] dark:border-[#3c4043]">
+          ${ev && !ro ? `<button onclick="window._app.deleteEvent('${ev.id}')" class="text-sm text-[#d93025] hover:bg-[#fce8e6] px-3 py-1.5 rounded-lg font-medium">Eliminar</button>` : '<div></div>'}
+          <div class="flex gap-2">
+            <button onclick="window._app.closeModal()" class="text-sm px-4 py-1.5 rounded-lg hover:bg-[#f1f3f4]">Cerrar</button>
+            ${!ro ? `<button onclick="window._app.saveEvent('${ev ? ev.id : ''}')" class="bg-[#1a73e8] text-white text-sm font-medium px-5 py-1.5 rounded-lg hover:bg-[#1765cc]">Guardar</button>` : ''}
+          </div>
+        </div>
+      </div>
+    `);
+  }
+
+  function openShareModal(docId) {
+    const targetDocId = docId || getCurrentDocId() || state.documents[0]?.id;
+    const doc = state.documents.find((d) => d.id === targetDocId);
+    const links = state.shareLinks.filter((l) => l.document_id === targetDocId && !l.revoked);
+    const baseUrl = window.location.origin !== 'null' && window.location.origin.startsWith('http') ? window.location.origin + window.location.pathname : 'https://espaciosync.app/';
+    const permNames = { admin: 'Administrador', editor: 'Editor (puede editar)', reader: 'Lector (solo lectura)' };
+
+    showModal(`
+      <div class="p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-[#dadce0] dark:border-[#3c4043] pb-3">
+          <div>
+            <h2 class="text-lg font-semibold">Compartir "${esc(doc ? doc.title : 'Documento')}"</h2>
+            <p class="text-xs text-[#5f6368]">Cualquier persona con el enlace de edición puede colaborar sin crear cuenta.</p>
+          </div>
+          <button onclick="window._app.closeModal()" class="p-1 rounded-full hover:bg-[#f1f3f4]"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+
+        <div class="space-y-2 max-h-56 overflow-y-auto">
+          ${links.length ? links.map((l) => {
+            const fullUrl = `${baseUrl}?token=${l.token}`;
+            return `
+              <div class="p-3 rounded-xl bg-[#f8f9fa] dark:bg-[#1e1f20] border border-[#dadce0] dark:border-[#3c4043] space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${l.permission === 'editor' ? 'bg-[#e6f4ea] text-[#137333]' : l.permission === 'admin' ? 'bg-[#e8f0fe] text-[#1a73e8]' : 'bg-[#f1f3f4] text-[#5f6368]'}">${permNames[l.permission] || l.permission}</span>
+                  ${state.activePermission === 'admin' ? `<button onclick="window._app.revokeLink('${l.id}', '${targetDocId}')" class="text-xs text-[#d93025] hover:underline">Revocar</button>` : ''}
+                </div>
+                <div class="flex gap-2">
+                  <input type="text" readonly value="${esc(fullUrl)}" class="flex-1 text-xs bg-white dark:bg-[#282a2c] border border-[#dadce0] dark:border-[#5f6368] rounded-lg px-2.5 py-1.5" />
+                  <button onclick="window._app.copyText('${esc(fullUrl)}')" class="text-xs bg-[#1a73e8] text-white px-3 py-1.5 rounded-lg font-medium shrink-0">Copiar</button>
+                </div>
+              </div>
+            `;
+          }).join('') : '<div class="text-xs text-[#5f6368] py-2">No hay enlaces activos. Genera uno abajo.</div>'}
+        </div>
+
+        ${state.activePermission === 'admin' ? `
+          <div class="pt-3 border-t border-[#dadce0] dark:border-[#3c4043] flex items-center gap-2">
+            <select id="newLinkPerm" class="flex-1 text-sm bg-[#f1f3f4] dark:bg-[#3c4043] rounded-xl px-3 py-2 outline-none">
+              <option value="editor" selected>Cualquier persona con el enlace puede editar</option>
+              <option value="reader">Solo lectura (Lector)</option>
+              <option value="admin">Administrador</option>
+            </select>
+            <button onclick="window._app.createShareLink('${targetDocId}')" class="bg-[#1a73e8] text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-[#1765cc]">Generar enlace</button>
+          </div>
+        ` : ''}
+      </div>
+    `);
+  }
+
+  function openCreateDocModal(type) {
+    const labels = { calendar: 'Nuevo Calendario', spreadsheet: 'Nueva Hoja de Cálculo', project: 'Nuevo Proyecto' };
+    showModal(`
+      <div class="p-5 space-y-4">
+        <h2 class="text-lg font-semibold">${labels[type] || 'Nuevo Documento'}</h2>
+        <input id="newDocTitle" type="text" placeholder="Nombre del documento..." class="w-full bg-[#f1f3f4] dark:bg-[#3c4043] rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+        ${type === 'project' ? '<textarea id="newDocDesc" rows="2" placeholder="Descripción del proyecto..." class="w-full bg-[#f1f3f4] dark:bg-[#3c4043] rounded-xl px-3.5 py-2 text-sm outline-none"></textarea>' : ''}
+        <div class="flex justify-end gap-2">
+          <button onclick="window._app.closeModal()" class="text-sm px-4 py-2 rounded-xl hover:bg-[#f1f3f4]">Cancelar</button>
+          <button onclick="window._app.createDoc('${type}')" class="bg-[#1a73e8] text-white text-sm font-medium px-5 py-2 rounded-xl">Crear</button>
+        </div>
+      </div>
+    `);
+  }
+
+  // =========================================================================
+  // 10. GLOBAL ACTIONS & EVENT LISTENERS
+  // =========================================================================
+  window._app = {
+    closeModal,
+    openCreateDocModal,
+    openEventModal,
+    openShareModal,
+    goToNav(n) { state.nav = n; renderNav(); renderMain(); },
+    openDoc(id) {
+      const doc = state.documents.find((d) => d.id === id);
+      if (!doc) return;
+      if (doc.type === 'calendar') { state.activeCalendarId = doc.id; state.nav = 'mi-calendario'; }
+      else if (doc.type === 'spreadsheet') {
+        state.activeSheetDocId = doc.id;
+        const first = state.sheets.find((s) => s.document_id === doc.id);
+        if (first) state.activeTabId = first.id;
+        state.nav = 'hojas';
+      } else { state.nav = 'proyectos'; }
+      renderNav();
+      renderMain();
+    },
+    async createDoc(type) {
+      const title = document.getElementById('newDocTitle').value.trim();
+      if (!title) return;
+      const desc = document.getElementById('newDocDesc')?.value.trim() || '';
+      const res = await rpc('create_document', { type, title, description: desc });
+      if (res.ok) {
+        closeModal();
+        await bootstrap();
+        window._app.openDoc(res.docId);
+        toast('Documento creado', 'success');
+      }
+    },
+    async duplicateDoc(docId) {
+      const doc = state.documents.find((d) => d.id === docId);
+      if (!doc) return;
+      const res = await rpc('create_document', { type: doc.type, title: doc.title + ' (Copia)' });
+      if (res.ok) {
+        if (doc.type === 'calendar') {
+          const evs = state.events.filter((e) => e.document_id === docId);
+          for (const ev of evs) {
+            await rpc('upsert_event', { event: { ...ev, id: undefined, document_id: res.docId, assignees: JSON.parse(ev.assignees_json || '[]'), links: JSON.parse(ev.links_json || '[]') } });
+          }
+        } else if (doc.type === 'spreadsheet') {
+          await bootstrap();
+          const newTab = state.sheets.find((s) => s.document_id === res.docId);
+          const oldTab = state.sheets.find((s) => s.document_id === docId);
+          if (newTab && oldTab) {
+            const oldCells = state.cells.filter((c) => c.sheet_id === oldTab.id);
+            await rpc('upsert_cells', { sheet_id: newTab.id, cells: oldCells.map((c) => ({ cell_key: c.cell_key, value: c.value, formula: c.formula, format: JSON.parse(c.format_json || '{}') })) });
+          }
+        }
+        await bootstrap();
+        toast('Documento duplicado', 'success');
+      }
+    },
+    async trashDoc(id, trashed) {
+      await rpc('trash_document', { id, trashed });
+      await bootstrap();
+      toast(trashed ? 'Movido a la papelera' : 'Restaurado', 'info');
+    },
+    async deleteDocForever(id) {
+      await rpc('delete_document_forever', { id });
+      await bootstrap();
+      toast('Eliminado definitivamente', 'info');
+    },
+    setCalView(v) { state.calView = v; renderMain(); },
+    calToday() { state.calDate = new Date(2026, 11, 14); renderMain(); },
+    calNav(dir) {
+      const d = new Date(state.calDate);
+      if (state.calView === 'day') d.setDate(d.getDate() + dir);
+      else if (state.calView === 'week') d.setDate(d.getDate() + dir * 7);
+      else if (state.calView === 'month') d.setMonth(d.getMonth() + dir);
+      else if (state.calView === 'year') d.setFullYear(d.getFullYear() + dir);
+      state.calDate = d;
+      renderMain();
+    },
+    jumpToDate(y, m, d) { state.calDate = new Date(y, m, d); state.calView = 'day'; renderMain(); },
+    onCalDayClick(e, isoDay) { if (!isReadOnly()) openEventModal(null, isoDay, 9); },
+    async saveEvent(evId) {
+      const title = document.getElementById('evTitle').value.trim();
+      if (!title) { toast('Escribe un título', 'error'); return; }
+      const existing = evId ? state.events.find((x) => x.id === evId) : null;
+      const ev = {
+        id: evId || undefined,
+        document_id: state.activeCalendarId,
+        title,
+        start_iso: document.getElementById('evStart').value + ':00',
+        end_iso: document.getElementById('evEnd').value + ':00',
+        all_day: document.getElementById('evAllDay').checked,
+        recurrence: document.getElementById('evRecurrence').value,
+        category: document.getElementById('evCategory').value,
+        color: document.getElementById('evColor').value,
+        location: document.getElementById('evLocation').value,
+        reminder_minutes: parseInt(document.getElementById('evReminder').value, 10),
+        assignees: document.getElementById('evAssignees').value.split(',').map((s) => s.trim()).filter(Boolean),
+        links: document.getElementById('evLinks').value.split(',').map((s) => s.trim()).filter(Boolean),
+        description: document.getElementById('evDesc').value,
+        version: existing ? existing.version : undefined,
+      };
+      const res = await rpc('upsert_event', { event: ev });
+      if (res.ok && res.event) {
+        const idx = state.events.findIndex((x) => x.id === res.event.id);
+        if (idx >= 0) state.events[idx] = res.event;
+        else state.events.push(res.event);
+        closeModal();
+        renderMain();
+        toast('Evento guardado', 'success');
+      }
+    },
+    async deleteEvent(evId) {
+      const res = await rpc('delete_event', { id: evId });
+      if (res.ok) {
+        state.events = state.events.filter((e) => e.id !== evId);
+        closeModal();
+        renderMain();
+        toast('Evento eliminado', 'info');
+      }
+    },
+    exportCalendarICS() {
+      const evs = state.events.filter((e) => e.document_id === state.activeCalendarId);
+      let ics = 'BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//EspacioSync//ES\n';
+      for (const ev of evs) {
+        ics += `BEGIN:VEVENT\nUID:${ev.id}@espaciosync\nSUMMARY:${ev.title}\nDTSTART:${ev.start_iso.replace(/[-:]/g,'')}\nDTEND:${ev.end_iso.replace(/[-:]/g,'')}\nDESCRIPTION:${ev.description}\nLOCATION:${ev.location}\nEND:VEVENT\n`;
+      }
+      ics += 'END:VCALENDAR';
+      downloadFile('calendario.ics', ics, 'text/calendar');
+    },
+    toggleFormat(key) {
+      const ex = getCellObj(state.activeTabId, state.selectedCell.r, state.selectedCell.c);
+      const fmt = ex ? JSON.parse(ex.format_json || '{}') : {};
+      applyFormatToSelection({ [key]: !fmt[key] });
+    },
+    setAlign(a) { applyFormatToSelection({ align: a }); },
+    sheetCopy() {
+      const cell = getCellObj(state.activeTabId, state.selectedCell.r, state.selectedCell.c);
+      state.clipboard = cell ? { value: cell.value, formula: cell.formula, format: JSON.parse(cell.format_json || '{}') } : { value: '', formula: null, format: {} };
+      toast('Celda copiada', 'info');
+    },
+    async sheetPaste() {
+      if (!state.clipboard || isReadOnly()) return;
+      const key = colName(state.selectedCell.c) + (state.selectedCell.r + 1);
+      await rpc('upsert_cells', { sheet_id: state.activeTabId, cells: [{ cell_key: key, ...state.clipboard }] });
+      await bootstrap();
+    },
+    async mergeSelection() {
+      if (isReadOnly() || !state.selRange) return;
+      const tab = state.sheets.find((s) => s.id === state.activeTabId);
+      if (!tab) return;
+      const merges = JSON.parse(tab.merges_json || '[]');
+      const r1 = Math.min(state.selRange.r1, state.selRange.r2), r2 = Math.max(state.selRange.r1, state.selRange.r2);
+      const c1 = Math.min(state.selRange.c1, state.selRange.c2), c2 = Math.max(state.selRange.c1, state.selRange.c2);
+      if (r1 === r2 && c1 === c2) return;
+      merges.push({ r1, c1, r2, c2 });
+      tab.merges_json = JSON.stringify(merges);
+      await rpc('upsert_sheet_meta', { sheet: { ...tab, col_widths: JSON.parse(tab.col_widths_json || '{}'), row_heights: JSON.parse(tab.row_heights_json || '{}'), merges } });
+      renderMain();
+    },
+    async sortActiveCol(asc) {
+      if (isReadOnly()) return;
+      const tab = state.sheets.find((s) => s.id === state.activeTabId);
+      if (!tab) return;
+      const c = state.selectedCell.c;
+      const rows = [];
+      for (let r = 1; r < tab.row_count; r++) {
+        const rowCells = [];
+        let hasData = false;
+        for (let cc = 0; cc < tab.col_count; cc++) {
+          const cell = getCellObj(tab.id, r, cc);
+          if (cell && (cell.value || cell.formula)) hasData = true;
+          rowCells.push(cell ? { value: cell.value, formula: cell.formula, format: JSON.parse(cell.format_json || '{}') } : { value: '', formula: null, format: {} });
+        }
+        if (hasData) rows.push(rowCells);
+      }
+      rows.sort((a, b) => {
+        const va = a[c].value, vb = b[c].value;
+        const na = Number(va), nb = Number(vb);
+        if (!isNaN(na) && !isNaN(nb) && va !== '' && vb !== '') return asc ? na - nb : nb - na;
+        return asc ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+      });
+      const updates = [];
+      rows.forEach((rowCells, idx) => {
+        rowCells.forEach((cellData, cc) => {
+          updates.push({ cell_key: colName(cc) + (idx + 2), ...cellData });
+        });
+      });
+      await rpc('upsert_cells', { sheet_id: tab.id, cells: updates });
+      await bootstrap();
+      toast('Columna ordenada', 'success');
+    },
+    async modifyGridSize(dr, dc) {
+      if (isReadOnly()) return;
+      const tab = state.sheets.find((s) => s.id === state.activeTabId);
+      if (!tab) return;
+      tab.row_count = Math.max(5, tab.row_count + dr);
+      tab.col_count = Math.max(3, tab.col_count + dc);
+      await rpc('upsert_sheet_meta', { sheet: { ...tab, col_widths: JSON.parse(tab.col_widths_json || '{}'), row_heights: JSON.parse(tab.row_heights_json || '{}'), merges: JSON.parse(tab.merges_json || '[]') } });
+      renderMain();
+    },
+    async addSheetTab() {
+      const tabs = state.sheets.filter((s) => s.document_id === state.activeSheetDocId);
+      const res = await rpc('upsert_sheet_meta', { sheet: { document_id: state.activeSheetDocId, name: `Hoja ${tabs.length + 1}`, position: tabs.length, row_count: 30, col_count: 14, col_widths: {}, row_heights: {}, merges: [] } });
+      if (res.ok && res.sheet) {
+        state.sheets.push(res.sheet);
+        state.activeTabId = res.sheet.id;
+        renderMain();
+      }
+    },
+    selectTab(id) { state.activeTabId = id; renderMain(); },
+    async renameTab(id) {
+      if (isReadOnly()) return;
+      const tab = state.sheets.find((s) => s.id === id);
+      if (!tab) return;
+      showModal(`
+        <div class="p-5 space-y-4">
+          <h2 class="text-base font-semibold">Renombrar pestaña</h2>
+          <input id="renameTabInput" type="text" value="${esc(tab.name)}" class="w-full bg-[#f1f3f4] dark:bg-[#3c4043] rounded-xl px-3.5 py-2 text-sm outline-none" />
+          <div class="flex justify-end gap-2">
+            <button onclick="window._app.closeModal()" class="text-sm px-4 py-1.5 rounded-lg">Cancelar</button>
+            <button onclick="window._app.confirmRenameTab('${id}')" class="bg-[#1a73e8] text-white text-sm px-4 py-1.5 rounded-lg">Guardar</button>
+          </div>
+        </div>
+      `);
+    },
+    async confirmRenameTab(id) {
+      const tab = state.sheets.find((s) => s.id === id);
+      const name = document.getElementById('renameTabInput').value.trim();
+      if (tab && name) {
+        tab.name = name;
+        await rpc('upsert_sheet_meta', { sheet: { ...tab, col_widths: JSON.parse(tab.col_widths_json || '{}'), row_heights: JSON.parse(tab.row_heights_json || '{}'), merges: JSON.parse(tab.merges_json || '[]') } });
+        closeModal();
+        renderMain();
+      }
+    },
+    toggleSheetHistory() { state.showHistoryDrawer = !state.showHistoryDrawer; renderMain(); },
+    exportSheetCSV() {
+      const tab = state.sheets.find((s) => s.id === state.activeTabId);
+      if (!tab) return;
+      let csv = '';
+      for (let r = 0; r < tab.row_count; r++) {
+        const row = [];
+        for (let c = 0; c < tab.col_count; c++) {
+          const val = formatCellDisplay(tab.id, getCellObj(tab.id, r, c)).replace(/"/g, '""');
+          row.push(`"${val}"`);
+        }
+        csv += row.join(',') + '\n';
+      }
+      downloadFile(`${tab.name}.csv`, csv, 'text/csv;charset=utf-8;');
+    },
+    exportSheetExcel() {
+      const tab = state.sheets.find((s) => s.id === state.activeTabId);
+      if (!tab) return;
+      let html = '<table>';
+      for (let r = 0; r < tab.row_count; r++) {
+        html += '<tr>';
+        for (let c = 0; c < tab.col_count; c++) {
+          html += `<td>${esc(formatCellDisplay(tab.id, getCellObj(tab.id, r, c)))}</td>`;
+        }
+        html += '</tr>';
+      }
+      html += '</table>';
+      downloadFile(`${tab.name}.xls`, html, 'application/vnd.ms-excel');
+    },
+    async createShareLink(docId) {
+      const perm = document.getElementById('newLinkPerm').value;
+      const res = await rpc('create_share_link', { document_id: docId, permission: perm });
+      if (res.ok && res.link) {
+        state.shareLinks.push(res.link);
+        openShareModal(docId);
+        toast('Enlace generado', 'success');
+      }
+    },
+    async revokeLink(linkId, docId) {
+      const res = await rpc('revoke_share_link', { id: linkId });
+      if (res.ok) {
+        const l = state.shareLinks.find((x) => x.id === linkId);
+        if (l) l.revoked = 1;
+        openShareModal(docId);
+        toast('Enlace revocado', 'info');
+      }
+    },
+    copyText(txt) {
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).catch(() => fallbackCopy(txt));
+      else fallbackCopy(txt);
+      toast('Enlace copiado al portapapeles', 'success');
+    },
+    joinByToken() {
+      const raw = document.getElementById('joinTokenInput').value.trim();
+      if (!raw) return;
+      let tok = raw;
+      if (raw.includes('token=')) {
+        try { tok = new URL(raw).searchParams.get('token') || raw; } catch { tok = raw.split('token=')[1].split('&')[0]; }
+      }
+      state.token = tok;
+      bootstrap();
+    },
+    saveGuestName() {
+      const n = document.getElementById('guestNameInput').value.trim();
+      if (!n) return;
+      state.userName = n;
+      safeSetLS('es_userName', n);
+      updateProfileUI();
+      closeModal();
+      if (state.ws && state.ws.readyState === 1) {
+        state.ws.send(JSON.stringify({ type: 'join', userName: state.userName, color: state.userColor, token: state.token, docId: getCurrentDocId() }));
+      }
+    },
+    toggleDarkMode() {
+      state.darkMode = !state.darkMode;
+      safeSetLS('es_darkMode', String(state.darkMode));
+      applyDarkMode();
+      renderMain();
+    },
+    saveSettings() {
+      state.userName = document.getElementById('cfgUserName').value.trim() || 'Invitado';
+      state.timezone = document.getElementById('cfgTimezone').value;
+      safeSetLS('es_userName', state.userName);
+      safeSetLS('es_timezone', state.timezone);
+      updateProfileUI();
+      toast('Configuración guardada', 'success');
+    },
+  };
+
+  function fallbackCopy(txt) {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+
+  function downloadFile(name, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // Static UI listeners
+  document.getElementById('btnToggleSidebar').onclick = () => {
+    document.getElementById('sidebar').classList.toggle('hidden');
+  };
+  document.getElementById('btnLogoHome').onclick = () => window._app.goToNav('inicio');
+  document.getElementById('btnDarkMode').onclick = () => window._app.toggleDarkMode();
+  document.getElementById('btnTopSettings').onclick = () => window._app.goToNav('configuracion');
+  document.getElementById('btnProfile').onclick = openGuestPrompt;
+  document.getElementById('btnTopShare').onclick = () => openShareModal(getCurrentDocId());
+  document.getElementById('btnCreateMain').onclick = (e) => {
+    e.stopPropagation();
+    document.getElementById('createMenu').classList.toggle('hidden');
+  };
+  document.querySelectorAll('#createMenu button').forEach((b) => {
+    b.onclick = () => {
+      document.getElementById('createMenu').classList.add('hidden');
+      const act = b.dataset.create;
+      if (act === 'event') openEventModal(null);
+      else if (act === 'join') window._app.goToNav('compartidos');
+      else openCreateDocModal(act);
+    };
+  });
+  document.querySelectorAll('.nav-item').forEach((b) => {
+    b.onclick = () => {
+      state.nav = b.dataset.nav;
+      renderNav();
+      renderMain();
+      if (window.innerWidth < 768) document.getElementById('sidebar').classList.add('hidden');
+    };
+  });
+  document.getElementById('btnNotifications').onclick = (e) => {
+    e.stopPropagation();
+    document.getElementById('notifPopover').classList.toggle('hidden');
+  };
+  document.getElementById('btnClearNotifs').onclick = () => {
+    state.notifications.forEach((n) => (n.unread = false));
+    renderNotifs();
+  };
+  document.addEventListener('click', () => {
+    document.getElementById('createMenu').classList.add('hidden');
+    document.getElementById('notifPopover').classList.add('hidden');
+  });
+  document.getElementById('modalBackdrop').onclick = (e) => {
+    if (e.target.id === 'modalBackdrop') closeModal();
+  };
+
+  // Global Search
+  const gInput = document.getElementById('globalSearchInput');
+  const gRes = document.getElementById('globalSearchResults');
+  gInput.oninput = () => {
+    const q = gInput.value.trim().toLowerCase();
+    document.getElementById('btnClearGlobalSearch').classList.toggle('hidden', !q);
+    if (!q) { gRes.classList.add('hidden'); return; }
+    const hits = [];
+    state.documents.filter((d) => !d.is_trashed && d.title.toLowerCase().includes(q)).forEach((d) => {
+      hits.push({ label: d.title, sub: d.type, fn: `window._app.openDoc('${d.id}')` });
+    });
+    state.events.filter((e) => e.title.toLowerCase().includes(q) || (e.description || '').toLowerCase().includes(q)).slice(0, 6).forEach((e) => {
+      hits.push({ label: e.title, sub: 'Evento • ' + formatDateShort(e.start_iso), fn: `window._app.openEventModal('${e.id}')` });
+    });
+    state.cells.filter((c) => String(c.value).toLowerCase().includes(q)).slice(0, 6).forEach((c) => {
+      hits.push({ label: `${c.cell_key}: ${c.value}`, sub: 'Celda en hoja de cálculo', fn: `window._app.goToNav('hojas')` });
+    });
+    gRes.innerHTML = hits.length ? hits.map((h) => `
+      <button onclick="${h.fn}; document.getElementById('globalSearchResults').classList.add('hidden')" class="w-full text-left px-3 py-2 rounded-lg hover:bg-[#f1f3f4] dark:hover:bg-[#3c4043] flex justify-between items-center text-sm">
+        <span class="font-medium truncate">${esc(h.label)}</span>
+        <span class="text-xs text-[#5f6368] ml-2 shrink-0">${esc(h.sub)}</span>
+      </button>
+    `).join('') : '<div class="p-3 text-xs text-center text-[#5f6368]">Sin resultados</div>';
+    gRes.classList.remove('hidden');
+  };
+  document.getElementById('btnClearGlobalSearch').onclick = () => { gInput.value = ''; gRes.classList.add('hidden'); };
+
+  // Keyboard shortcuts for spreadsheet
+  document.addEventListener('keydown', (e) => {
+    if (state.nav !== 'hojas') return;
+    if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); window._app.sheetCopy(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') { e.preventDefault(); window._app.sheetPaste(); }
+  });
+
+  // Start
+  bootstrap();
+})();
+</script>
+</body>
+</html>
