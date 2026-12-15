@@ -8,52 +8,61 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC_HTML = path.join(__dirname, 'public', 'index.html');
 const DB_SCRIPT = path.join(__dirname, 'db.py');
 
-// --- Persistent Python SQLite Worker ---
-const py = spawn('python3', [DB_SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
-let reqCounter = 0;
-const pending = new Map();
-let stdoutBuf = '';
-let dbReady = false;
-const readyQueue = [];
+const USE_SUPABASE = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_KEY);
+let dbCall;
 
-py.stdout.on('data', (chunk) => {
-  stdoutBuf += chunk.toString('utf8');
-  let idx;
-  while ((idx = stdoutBuf.indexOf('\n')) !== -1) {
-    const line = stdoutBuf.slice(0, idx).trim();
-    stdoutBuf = stdoutBuf.slice(idx + 1);
-    if (!line) continue;
-    try {
-      const msg = JSON.parse(line);
-      if (msg.ready && !dbReady) {
-        dbReady = true;
-        readyQueue.forEach((fn) => fn());
-        readyQueue.length = 0;
-        continue;
+if (USE_SUPABASE) {
+  const { dbCallSupabase } = require('./db_supabase');
+  dbCall = dbCallSupabase;
+  console.log('Modo base de datos: Supabase PostgreSQL');
+} else {
+  // --- Persistent Python SQLite Worker ---
+  const py = spawn('python3', [DB_SCRIPT], { stdio: ['pipe', 'pipe', 'pipe'] });
+  let reqCounter = 0;
+  const pending = new Map();
+  let stdoutBuf = '';
+  let dbReady = false;
+  const readyQueue = [];
+
+  py.stdout.on('data', (chunk) => {
+    stdoutBuf += chunk.toString('utf8');
+    let idx;
+    while ((idx = stdoutBuf.indexOf('\n')) !== -1) {
+      const line = stdoutBuf.slice(0, idx).trim();
+      stdoutBuf = stdoutBuf.slice(idx + 1);
+      if (!line) continue;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.ready && !dbReady) {
+          dbReady = true;
+          readyQueue.forEach((fn) => fn());
+          readyQueue.length = 0;
+          continue;
+        }
+        const resolver = pending.get(msg._reqId);
+        if (resolver) {
+          pending.delete(msg._reqId);
+          resolver(msg);
+        }
+      } catch (e) {
+        console.error('DB parse error:', e.message);
       }
-      const resolver = pending.get(msg._reqId);
-      if (resolver) {
-        pending.delete(msg._reqId);
-        resolver(msg);
-      }
-    } catch (e) {
-      console.error('DB parse error:', e.message);
     }
-  }
-});
-
-py.stderr.on('data', (d) => console.error('[db.py]', d.toString()));
-
-function dbCall(payload) {
-  return new Promise((resolve, reject) => {
-    const exec = () => {
-      const id = ++reqCounter;
-      pending.set(id, resolve);
-      py.stdin.write(JSON.stringify({ ...payload, _reqId: id }) + '\n');
-    };
-    if (dbReady) exec();
-    else readyQueue.push(exec);
   });
+
+  py.stderr.on('data', (d) => console.error('[db.py]', d.toString()));
+
+  dbCall = function (payload) {
+    return new Promise((resolve) => {
+      const exec = () => {
+        const id = ++reqCounter;
+        pending.set(id, resolve);
+        py.stdin.write(JSON.stringify({ ...payload, _reqId: id }) + '\n');
+      };
+      if (dbReady) exec();
+      else readyQueue.push(exec);
+    });
+  };
 }
 
 // --- Minimal RFC 6455 WebSocket Implementation (Zero Dependencies) ---
