@@ -123,9 +123,38 @@ async function seedIfEmpty() {
     ],
   });
 
+  const proj2Id = crypto.randomUUID();
+  const proj3Id = crypto.randomUUID();
+  await sbFetch('documents', {
+    method: 'POST',
+    body: [
+      { id: proj2Id, type: 'project', title: 'Rediseño de Marca 2027', owner_name: 'Carlos Mendoza', collab_status: 'active', is_trashed: false },
+      { id: proj3Id, type: 'project', title: 'Migración a la Nube', owner_name: 'Ana García', collab_status: 'active', is_trashed: false },
+    ],
+  });
   await sbFetch('projects', {
     method: 'POST',
-    body: [{ document_id: projId, description: 'Coordinación integral de lanzamiento comercial, finanzas y agenda.', status: 'En progreso', team: ['Ana García', 'Carlos Mendoza', 'Sofía Ruiz'], linked_calendar_id: calSharedId, linked_sheet_id: sheetId }],
+    body: [
+      {
+        document_id: projId,
+        description: 'Coordinación integral de lanzamiento comercial y agenda.',
+        status: 'En curso',
+        team: { estimated_date: '2026-12-28', completed_date: null, steps: [{ id: 'st-1', title: 'Definir lista de socios beta', done: true }, { id: 'st-2', title: 'Configurar dominio y SSL', done: false }, { id: 'st-3', title: 'Enviar invitaciones de lanzamiento', done: false }] },
+        linked_calendar_id: calSharedId,
+      },
+      {
+        document_id: proj2Id,
+        description: 'Actualizar identidad visual y materiales de presentación.',
+        status: 'Sin empezar',
+        team: { estimated_date: '2027-01-15', completed_date: null, steps: [] },
+      },
+      {
+        document_id: proj3Id,
+        description: 'Traslado de base de datos y servidor en tiempo real.',
+        status: 'Finalizado',
+        team: { estimated_date: '2026-12-10', completed_date: '2026-12-12', steps: [{ id: 'st-4', title: 'Respaldo completo', done: true }, { id: 'st-5', title: 'Pruebas de conexión', done: true }] },
+      },
+    ],
   });
 }
 
@@ -315,6 +344,37 @@ async function dbCallSupabase(req) {
       if (sh.id) [saved] = await sbFetch(`spreadsheet_tabs?id=eq.${sh.id}`, { method: 'PATCH', body });
       else [saved] = await sbFetch('spreadsheet_tabs', { method: 'POST', body });
       return { ok: true, sheet: { ...mapTabOut(saved), row_count: 30, col_count: 14 }, document_id: sh.document_id };
+    }
+
+    if (action === 'upsert_project_item') {
+      const p = payload.project;
+      let docId = p.document_id;
+      let docRow;
+      if (docId) {
+        if (!(await requireEdit(docId))) return { ok: false, error: 'Sin permisos de edición', code: 403 };
+        [docRow] = await sbFetch(`documents?id=eq.${docId}`, { method: 'PATCH', body: { title: p.title, updated_at: new Date().toISOString() } });
+      } else {
+        docId = crypto.randomUUID();
+        [docRow] = await sbFetch('documents', { method: 'POST', body: { id: docId, type: 'project', title: p.title, owner_name: userName, collab_status: 'active', is_trashed: false } });
+        const tok = crypto.randomBytes(12).toString('hex');
+        await sbFetch('share_links', { method: 'POST', body: { document_id: docId, token: tok, permission: 'editor', revoked: false, created_by: userName } });
+      }
+      const meta = { estimated_date: p.estimated_date || null, completed_date: p.completed_date || null, steps: p.steps || [] };
+      const existingProj = await sbFetch(`projects?document_id=eq.${docId}&limit=1`, { prefer: null });
+      let projRow;
+      if (existingProj.length) {
+        [projRow] = await sbFetch(`projects?document_id=eq.${docId}`, { method: 'PATCH', body: { description: p.description || '', status: p.status || 'Sin empezar', team: meta } });
+      } else {
+        [projRow] = await sbFetch('projects', { method: 'POST', body: { document_id: docId, description: p.description || '', status: p.status || 'Sin empezar', team: meta } });
+      }
+      await addHistory(docId, 'project', docId, 'update', `Actualizó proyecto '${p.title}'`, userName);
+      return { ok: true, document: { ...docRow, is_trashed: docRow.is_trashed ? 1 : 0 }, project: mapProjectOut(projRow), document_id: docId };
+    }
+
+    if (action === 'delete_project_item') {
+      if (!(await requireEdit(payload.document_id))) return { ok: false, error: 'Sin permisos', code: 403 };
+      await sbFetch(`documents?id=eq.${payload.document_id}`, { method: 'DELETE', prefer: null });
+      return { ok: true, document_id: payload.document_id };
     }
 
     return { ok: false, error: 'Acción desconocida', code: 400 };
